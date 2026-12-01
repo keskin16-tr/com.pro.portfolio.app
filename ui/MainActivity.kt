@@ -32,6 +32,7 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.navigation.NavigationBarView
 import com.portfolio.app.R
 import com.portfolio.app.data.export.ExcelExporter
+import com.portfolio.app.data.export.PdfExporter
 import com.portfolio.app.data.local.AssetEntity
 import com.portfolio.app.data.local.DividendEntity
 import com.portfolio.app.data.local.TradeEntity
@@ -76,6 +77,8 @@ class MainActivity : AppCompatActivity() {
     private var dailyPnlTry: Double? = null
     private var dailyPnlUsd: Double? = null
     private val clockHandler = Handler(Looper.getMainLooper())
+    private val analyticsRenderHandler = Handler(Looper.getMainLooper())
+    private val analyticsRenderTask = Runnable { renderAnalyticsNow() }
     private val clockUpdate = object : Runnable {
         override fun run() {
             if (::binding.isInitialized) {
@@ -90,6 +93,10 @@ class MainActivity : AppCompatActivity() {
     private val createExcelDocument = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     ) { uri: Uri? -> writeExcel(uri) }
+
+    private val createPdfDocument = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri: Uri? -> writePdf(uri) }
 
     private val importExcelDocument = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -367,8 +374,11 @@ class MainActivity : AppCompatActivity() {
                 analyticsContainer = chartColumn
             }
             if (id == NAV_EXPORT) {
-                content.addView(actionButton("Excel dosyasını oluştur (.xlsx)", R.color.portfolio_green) {
-                    createExcelDocument.launch("PortfolioPro_Rapor.xlsx")
+                content.addView(actionButton("Excel yedeği oluştur (.xlsx)", R.color.portfolio_green) {
+                    createExcelDocument.launch("PortfolioPro_Yedek.xlsx")
+                })
+                content.addView(actionButton("PDF portföy raporu oluştur (.pdf)", R.color.portfolio_orange) {
+                    createPdfDocument.launch("PortfolioPro_Rapor.pdf")
                 })
                 content.addView(actionButton("Excel dosyasından içe aktar", R.color.portfolio_blue) {
                     launchExcelImport()
@@ -456,7 +466,7 @@ class MainActivity : AppCompatActivity() {
         pageTexts[NAV_MORE]?.text =
             "Kategori ve aracı kurum dağılımlarını inceleyin; temettü kayıtlarına ulaşın veya Excel dosyalarını içe/dışa aktarın."
         pageTexts[NAV_EXPORT]?.text =
-            "Excel çalışma kitabı, kullandığınız dosyayla aynı Varlıklar ve İşlemler sayfalarını ve aynı sütun adlarını kullanır. Alış, satış, para girişi, para çıkışı, transfer ve temettü kayıtları tek işlem geçmişinde saklanır."
+            "Excel yedeği, içe aktarma ile uyumlu iki sayfa (Varlıklar ve İşlemler), filtrelenebilir başlıklar ve sabit başlık satırı içerir. PDF raporu portföy özetini, varlıkları ve işlem/temettü geçmişini çok sayfalı A4 biçiminde dışa aktarır."
         renderAnalytics()
     }
 
@@ -464,11 +474,15 @@ class MainActivity : AppCompatActivity() {
         val displayCurrency = selectedSummaryCurrency
         val usdTry = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
         val hasTry = currentAssets.any { it.currency.equals("TRY", true) } || currentTrades.any { it.currency.equals("TRY", true) } || currentDividends.any { it.currency.equals("TRY", true) }
-        val hasUsd = currentAssets.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) } || currentTrades.any { it.currency.equals("USD", true) } || currentDividends.any { it.currency.equals("USD", true) }
+        val hasUsd = currentAssets.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) } ||
+            currentTrades.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) } ||
+            currentDividends.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) }
         fun convert(amount: Double, source: String): Double? {
-            if (source.equals(displayCurrency, true)) return amount
+            val normalized = if (source.equals("USDT", true)) "USD" else source.uppercase(Locale.ROOT)
+            if (normalized.equals(displayCurrency, true)) return amount
             val rate = usdTry?.takeIf { it > 0.0 } ?: return null
-            return if (source == "TRY" && displayCurrency == "USD") amount / rate else if (source == "USD" && displayCurrency == "TRY") amount * rate else null
+            return if (normalized == "TRY" && displayCurrency == "USD") amount / rate
+                else if (normalized == "USD" && displayCurrency == "TRY") amount * rate else null
         }
         fun total(calc: (String) -> Double): Double? {
             val t = if (hasTry) convert(calc("TRY"), "TRY") else 0.0
@@ -532,9 +546,9 @@ class MainActivity : AppCompatActivity() {
         val converted = active.map { asset ->
             val native = asset.quantity * (asset.lastPrice ?: asset.costPrice)
             when {
-                asset.currency.equals(selectedSummaryCurrency, true) -> native
+                (asset.currency.equals(selectedSummaryCurrency, true) || (selectedSummaryCurrency == "USD" && asset.currency.equals("USDT", true))) -> native
                 rate == null || rate <= 0.0 -> null
-                asset.currency == "USD" && selectedSummaryCurrency == "TRY" -> native * rate
+                (asset.currency == "USD" || asset.currency == "USDT") && selectedSummaryCurrency == "TRY" -> native * rate
                 asset.currency == "TRY" && selectedSummaryCurrency == "USD" -> native / rate
                 else -> null
             }
@@ -562,10 +576,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
         fun convert(value: Double, code: String): Double? {
-            if (code.equals(selectedSummaryCurrency, true)) return value
+            val normalized = if (code.equals("USDT", true)) "USD" else code.uppercase(Locale.ROOT)
+            if (normalized.equals(selectedSummaryCurrency, true)) return value
             if (rate == null || rate <= 0.0) return null
-            return if (code == "USD" && selectedSummaryCurrency == "TRY") value * rate
-                else if (code == "TRY" && selectedSummaryCurrency == "USD") value / rate else null
+            return if (normalized == "USD" && selectedSummaryCurrency == "TRY") value * rate
+                else if (normalized == "TRY" && selectedSummaryCurrency == "USD") value / rate else null
         }
         val categories = currentAssets.groupBy { categoryLabel(it.category) }.mapNotNull { (name, rows) ->
             val value = rows.sumOf { asset ->
@@ -940,11 +955,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderAnalytics() {
+        analyticsRenderHandler.removeCallbacks(analyticsRenderTask)
+        analyticsRenderHandler.postDelayed(analyticsRenderTask, 180L)
+    }
+
+    private fun renderAnalyticsNow() {
         val container = analyticsContainer ?: return
         fun isCurrency(actual: String, requested: String) =
             actual.equals(requested, true) || (requested == "USD" && actual.equals("USDT", true))
         container.removeAllViews()
         val active = currentAssets.filter { it.quantity > 0.0 }
+        val usdTry = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
+        fun valueInTry(value: Double, code: String): Double? = when (code.uppercase(Locale.ROOT)) {
+            "TRY" -> value
+            "USD", "USDT" -> usdTry?.takeIf { it > 0.0 }?.let { value * it }
+            else -> null
+        }
         if (active.isEmpty()) {
             container.addView(TextView(this).apply {
                 text = "Grafikleri görüntülemek için portföye varlık ekleyin."
@@ -1027,31 +1053,37 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val groupedSymbols = active.groupBy { cat(it) to if (cat(it) == "Döviz") "USD" else visible(it) }
-            .mapValues { (_, rows) -> rows.sumOf { it.quantity * (it.lastPrice ?: it.costPrice) } }
-            .filterValues { it > 0.0 }.entries.sortedByDescending { it.value }
+            .mapNotNull { (key, rows) ->
+                val convertedRows = rows.map { valueInTry(it.quantity * (it.lastPrice ?: it.costPrice), it.currency) }
+                if (convertedRows.any { it == null }) null else key to convertedRows.filterNotNull().sum()
+            }.filter { it.second > 0.0 }.sortedByDescending { it.second }
         if (groupedSymbols.isNotEmpty()) addPortfolioChart(container, "Birleştirilmiş varlık dağılımı",
             "Kategori + görünen sembol bazında; yalnızca USD döviz grubunda birleştirilir",
             com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT,
-            groupedSymbols.map { it.value }, groupedSymbols.map { it.key.second + " • " + it.key.first },
+            groupedSymbols.map { it.second }, groupedSymbols.map { it.first.second + " • " + it.first.first },
             240, currency(groupedSymbols.sumOf { it.value }, "TRY"))
 
         val equityGroups = active.filter { cat(it) == "Hisse senedi" }.groupBy { visible(it) }
-            .mapValues { (_, rows) -> rows.sumOf { it.quantity * (it.lastPrice ?: it.costPrice) } }
-            .entries.sortedByDescending { it.value }
+            .mapNotNull { (symbol, rows) ->
+                val convertedRows = rows.map { valueInTry(it.quantity * (it.lastPrice ?: it.costPrice), it.currency) }
+                if (convertedRows.any { it == null }) null else symbol to convertedRows.filterNotNull().sum()
+            }.sortedByDescending { it.second }
         if (equityGroups.isNotEmpty()) addPortfolioChart(container, "ABD + BİST hisseleri",
             "Tek grafikte, görünen sembole göre birleştirilmiş piyasa değeri",
             com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
-            equityGroups.map { it.value }, equityGroups.map { it.key },
-            maxOf(180, equityGroups.size * 36 + 24))
+            equityGroups.map { it.second }, equityGroups.map { it.first },
+            maxOf(180, equityGroups.size * 36 + 24), suffix = " ₺")
 
         val cryptoGroups = active.filter { cat(it) == "Kripto" }.groupBy { visible(it) }
-            .mapValues { (_, rows) -> rows.sumOf { it.quantity * (it.lastPrice ?: it.costPrice) } }
-            .entries.sortedByDescending { it.value }
+            .mapNotNull { (symbol, rows) ->
+                val convertedRows = rows.map { valueInTry(it.quantity * (it.lastPrice ?: it.costPrice), it.currency) }
+                if (convertedRows.any { it == null }) null else symbol to convertedRows.filterNotNull().sum()
+            }.sortedByDescending { it.second }
         if (cryptoGroups.isNotEmpty()) addPortfolioChart(container, "Kripto varlıklar",
             "Aynı görünen ada sahip kayıtlar birleştirildi",
             com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
-            cryptoGroups.map { it.value }, cryptoGroups.map { it.key },
-            maxOf(180, cryptoGroups.size * 36 + 24))
+            cryptoGroups.map { it.second }, cryptoGroups.map { it.first },
+            maxOf(180, cryptoGroups.size * 36 + 24), suffix = " ₺")
 
         val pnlRows = active.map { asset ->
             val unrealized = (asset.lastPrice ?: asset.costPrice).minus(asset.costPrice) * asset.quantity
@@ -1071,24 +1103,27 @@ class MainActivity : AppCompatActivity() {
             losers.map { it.third }, losers.map { it.first }, maxOf(180, losers.size * 36 + 24), suffix = "%")
 
         val dividendGroups = currentDividends.groupBy { it.ticker.uppercase(Locale.ROOT) }
-            .mapValues { (_, rows) -> rows.sumOf { it.netAmount } }.entries.sortedByDescending { it.value }
+            .mapNotNull { (symbol, rows) ->
+                val convertedRows = rows.map { valueInTry(it.netAmount, it.currency) }
+                if (convertedRows.any { it == null }) null else symbol to convertedRows.filterNotNull().sum()
+            }.sortedByDescending { it.second }
         if (dividendGroups.isNotEmpty()) addPortfolioChart(container, "Temettü gelirleri",
             "Net temettü toplamı • aynı semboller birleştirildi",
             com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
-            dividendGroups.map { it.value }, dividendGroups.map { it.key },
-            maxOf(180, dividendGroups.size * 36 + 24))
+            dividendGroups.map { it.second }, dividendGroups.map { it.first },
+            maxOf(180, dividendGroups.size * 36 + 24), suffix = " ₺")
         val dividendMonths = (0..11).map { offset -> java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 11) } }
         val monthlyDividends = dividendMonths.map { month ->
             currentDividends.filter { d ->
                 val date = java.util.Calendar.getInstance().apply { timeInMillis = d.paymentDate }
                 date.get(java.util.Calendar.YEAR) == month.get(java.util.Calendar.YEAR) &&
                     date.get(java.util.Calendar.MONTH) == month.get(java.util.Calendar.MONTH)
-            }.sumOf { it.netAmount }
+            }.sumOf { valueInTry(it.netAmount, it.currency) ?: 0.0 }
         }
         if (monthlyDividends.any { it != 0.0 }) addPortfolioChart(container, "Aylık temettü grafiği",
-            "Son 12 ay • net ödeme", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR,
+            "Son 12 ay • net ödeme • USD ve USDT TRY cinsine çevrildi", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR,
             monthlyDividends, dividendMonths.map { String.format(Locale("tr", "TR"), "%02d/%02d",
-                it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 220)
+                it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 220, suffix = " ₺")
 
         val dailyHistory = currentSnapshots.sortedBy { it.snapshotDate }.takeLast(31)
         if (dailyHistory.size >= 2) {
@@ -1147,14 +1182,43 @@ class MainActivity : AppCompatActivity() {
 
     private fun writeExcel(uri: Uri?) {
         if (uri == null) return
-        try {
-            contentResolver.openOutputStream(uri)?.use { output ->
-                ExcelExporter.write(output, currentAssets, currentTrades, currentDividends)
-            } ?: error("Dosya yazma akışı açılamadı.")
-            Toast.makeText(this, "Excel raporu kaydedildi.", Toast.LENGTH_LONG).show()
-        } catch (error: Exception) {
-            Toast.makeText(this, "Excel oluşturulamadı: ${error.message}", Toast.LENGTH_LONG).show()
+        val assets = currentAssets.toList()
+        val trades = currentTrades.toList()
+        val dividends = currentDividends.toList()
+        lifecycleScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    contentResolver.openOutputStream(uri)?.use { output -> ExcelExporter.write(output, assets, trades, dividends) }
+                        ?: error("Dosya yazma akışı açılamadı.")
+                }
+            }
+            result.onSuccess { Toast.makeText(this@MainActivity, "Excel yedeği kaydedildi (${assets.size} varlık, ${trades.size} işlem).", Toast.LENGTH_LONG).show() }
+                .onFailure { error -> Toast.makeText(this@MainActivity, "Excel oluşturulamadı: ${error.message}", Toast.LENGTH_LONG).show() }
         }
+    }
+
+    private fun writePdf(uri: Uri?) {
+        if (uri == null) return
+        val assets = currentAssets.toList()
+        val trades = currentTrades.toList()
+        val dividends = currentDividends.toList()
+        val usdTry = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
+        lifecycleScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    contentResolver.openOutputStream(uri)?.use { output -> PdfExporter.write(output, assets, trades, dividends, usdTry) }
+                        ?: error("PDF dosya akışı açılamadı.")
+                }
+            }
+            result.onSuccess { Toast.makeText(this@MainActivity, "PDF portföy raporu kaydedildi.", Toast.LENGTH_LONG).show() }
+                .onFailure { error -> Toast.makeText(this@MainActivity, "PDF oluşturulamadı: ${error.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    override fun onDestroy() {
+        analyticsRenderHandler.removeCallbacks(analyticsRenderTask)
+        clockHandler.removeCallbacks(clockUpdate)
+        super.onDestroy()
     }
 
     private fun pageTitle(id: Int) = when (id) {
