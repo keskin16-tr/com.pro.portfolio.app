@@ -15,6 +15,9 @@ import com.portfolio.app.data.remote.MarketDataRepository
 import com.portfolio.app.data.remote.MarketRatesRepository
 import com.portfolio.app.data.remote.MarketRate
 import com.portfolio.app.data.repository.PortfolioRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,7 +34,10 @@ class MainViewModel(application:Application):AndroidViewModel(application){
  val rates:StateFlow<List<MarketRate>> = _rates
  private val _ratesSyncing = kotlinx.coroutines.flow.MutableStateFlow(false)
  val ratesSyncing: StateFlow<Boolean> = _ratesSyncing
- private suspend fun syncRates() {
+ private var lastRatesSyncAt = 0L
+ private suspend fun syncRates(force: Boolean = false) {
+  val now = System.currentTimeMillis()
+  if (!force && now - lastRatesSyncAt < 5 * 60_000L) return
   if (_ratesSyncing.value) return
   _ratesSyncing.value = true
   try {
@@ -39,6 +45,7 @@ class MainViewModel(application:Application):AndroidViewModel(application){
    if (fresh.isNotEmpty()) {
     ratesCache.write(fresh)
     _rates.value = fresh
+    lastRatesSyncAt = System.currentTimeMillis()
    }
   } catch (_: Exception) {
    // Keep the last successful cached rates visible while offline/provider is unavailable.
@@ -58,25 +65,43 @@ class MainViewModel(application:Application):AndroidViewModel(application){
  val dividends:StateFlow<List<DividendEntity>> = repository.allDividends.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5_000),emptyList())
  val totalDividends:StateFlow<Double> = repository.totalNetDividends.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5_000),0.0)
  val snapshots:StateFlow<List<PortfolioSnapshotEntity>> = repository.allSnapshots.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5_000),emptyList())
- init{
-  viewModelScope.launch{
-   while(isActive){
-    val latestAssets=runCatching { database.assetDao().getAssetsOnce() }.getOrDefault(emptyList())
-    latestAssets.forEach{asset->
-     val quote=runCatching { marketData.fetchQuote(asset) }.getOrNull()
-     if(quote!=null) runCatching { repository.updatePrice(asset.id,quote.price,quote.updatedAt) }
-     else if(asset.priceSource=="MANUAL") runCatching { repository.recordCurrentPriceSnapshot(asset.id) }
+ init {
+  viewModelScope.launch {
+   while (isActive) {
+    val latestAssets = runCatching { database.assetDao().getAssetsOnce() }.getOrDefault(emptyList())
+    var pricesChanged = false
+    latestAssets.chunked(4).forEach { batch ->
+     val quotes = batch.map { asset ->
+      async(Dispatchers.IO) { asset to runCatching { marketData.fetchQuote(asset) }.getOrNull() }
+     }.awaitAll()
+     quotes.forEach { (asset, quote) ->
+      if (quote != null) {
+       val previous = asset.lastPrice
+       val threshold = maxOf(1e-8, kotlin.math.abs(previous ?: 0.0) * 1e-7)
+       val changed = previous == null || kotlin.math.abs(quote.price - previous) > threshold
+       val stale = System.currentTimeMillis() - (asset.priceUpdatedAt ?: 0L) > 5 * 60_000L
+       if (changed || stale) {
+        runCatching { repository.updatePrice(asset.id, quote.price, quote.updatedAt) }
+        pricesChanged = true
+       }
+      } else if (asset.priceSource == "MANUAL" && asset.lastPrice != null) {
+       runCatching { repository.recordCurrentPriceSnapshot(asset.id) }
+      }
+     }
     }
-    runCatching { repository.recordDailySnapshot() }
-    runCatching { _priceSnapshots.value = database.assetPriceSnapshotDao().getAll() }
-    _dailyPnlTry.value=runCatching{repository.dailyProfitLoss("TRY")}.getOrNull()
-    _dailyPnlUsd.value=runCatching{repository.dailyProfitLoss("USD")}.getOrNull()
     syncRates()
+    val usdTry = _rates.value.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
+    runCatching { repository.recordDailySnapshot(usdTry) }
+    if (pricesChanged || _priceSnapshots.value.isEmpty()) {
+     runCatching { _priceSnapshots.value = database.assetPriceSnapshotDao().getAll() }
+    }
+    _dailyPnlTry.value = runCatching { repository.dailyProfitLoss("TRY") }.getOrNull()
+    _dailyPnlUsd.value = runCatching { repository.dailyProfitLoss("USD") }.getOrNull()
     delay(60_000L)
    }
   }
  }
- fun refreshRates(){viewModelScope.launch{syncRates()}}
+ fun refreshRates() { viewModelScope.launch { syncRates(force = true) } }
  fun addAsset(name:String,ticker:String,quantity:Double,costPrice:Double,category:String,broker:String,currency:String,priceSource:String,manualPrice:Double?,fee:Double=0.0,note:String="Alış işlemi"){viewModelScope.launch{runCatching{repository.recordBuy(name,ticker,quantity,costPrice,category=category,currency=currency,broker=broker,priceSource=priceSource,manualPrice=manualPrice,fee=fee,note=note)}}}
  fun buyAsset(asset:AssetEntity,quantity:Double,unitPrice:Double,fee:Double,note:String,onResult:(Result<Unit>)->Unit){
   viewModelScope.launch{
