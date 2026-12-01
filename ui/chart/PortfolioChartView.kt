@@ -35,7 +35,7 @@ class PortfolioChartView(context: Context) : View(context) {
 
     private val d = resources.displayMetrics.density
     private val colors = intArrayOf(0xFF31D0AA.toInt(), 0xFF6D9BFF.toInt(), 0xFFA78BFA.toInt(),
-        0xFFF5B66B.toInt(), 0xFFEF7895.toInt(), 0xFF65C8E8.toInt(), 0xFFB8D66A.toInt(), 0xFFDA8BEA.toInt())
+        0xFFF5B66B.toInt(), 0xFFEF4444.toInt(), 0xFF65C8E8.toInt(), 0xFFB8D66A.toInt(), 0xFFDA8BEA.toInt())
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ContextCompat.getColor(context, R.color.portfolio_muted)
         textSize = 10f * resources.displayMetrics.scaledDensity
