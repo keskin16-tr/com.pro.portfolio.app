@@ -1,6 +1,8 @@
 package com.portfolio.app.data.remote
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 data class MarketRate(val title:String,val value:Double,val currency:String,val dailyChangePercent:Double?,val source:String,val updatedAt:Long)
@@ -8,10 +10,13 @@ class MarketRatesRepository {
     suspend fun fetchRates():List<MarketRate> = withContext(Dispatchers.IO) {
         val service=YahooFinanceApiService.instance
         suspend fun meta(symbol:String)=service.getStockPrice(symbol).chart?.result?.firstOrNull()?.meta
-        val usd=runCatching{meta("USDTRY=X")}.getOrNull()
-        val eur=runCatching{meta("EURTRY=X")}.getOrNull()
-        val gold=runCatching{meta("GC=F")}.getOrNull()
-        val silver=runCatching{meta("SI=F")}.getOrNull()
+        val (usd, eur, gold, silver) = coroutineScope {
+            val usdCall = async { runCatching { meta("USDTRY=X") }.getOrNull() }
+            val eurCall = async { runCatching { meta("EURTRY=X") }.getOrNull() }
+            val goldCall = async { runCatching { meta("GC=F") }.getOrNull() }
+            val silverCall = async { runCatching { meta("SI=F") }.getOrNull() }
+            listOf(usdCall.await(), eurCall.await(), goldCall.await(), silverCall.await())
+        }
         val fallbackUsd = if (usd?.regularMarketPrice == null) runCatching { FrankfurterApiService.instance.getExchangeRates("USD", "TRY").rates["TRY"] }.getOrNull() else null
         val usdNow=usd?.regularMarketPrice ?: fallbackUsd
         val eurNow=eur?.regularMarketPrice
