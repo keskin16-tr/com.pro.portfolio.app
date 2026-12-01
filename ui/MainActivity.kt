@@ -675,7 +675,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         chartAssets.take(6).forEach { asset ->
-            val history = snapshotsByAsset[asset.id].orEmpty().sortedBy { it.snapshotDate }.takeLast(30)
+            val history = currentPriceSnapshots.filter { it.assetId == asset.id }.sortedBy { it.snapshotDate }.takeLast(30)
             if (history.size >= 2) addPortfolioChart(list, "${asset.ticker} fiyat trendi", "Son ${history.size} kayıt",
                 com.portfolio.app.ui.chart.PortfolioChartView.Type.SPARK, history.map { it.price },
                 history.map { SimpleDateFormat("dd.MM", Locale("tr", "TR")).format(Date(it.snapshotDate)) }, 54)
@@ -1038,7 +1038,7 @@ class MainActivity : AppCompatActivity() {
                 suffix = if (code == "TRY") " ₺" else " $")
         }
         active.sortedByDescending { it.quantity * (it.lastPrice ?: it.costPrice) }.take(8).forEach { asset ->
-            val history = currentPriceSnapshots.filter { it.assetId == asset.id }.sortedBy { it.snapshotDate }.takeLast(30)
+            val history = snapshotsByAsset[asset.id].orEmpty().sortedBy { it.snapshotDate }.takeLast(30)
             if (history.size >= 2) {
                 val labels = history.map { SimpleDateFormat("dd.MM", Locale("tr", "TR")).format(Date(it.snapshotDate)) }
                 addPortfolioChart(container, asset.ticker + " fiyat geçmişi", "Son ${history.size} kayıt • ${asset.currency}",
