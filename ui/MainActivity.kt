@@ -1061,7 +1061,7 @@ class MainActivity : AppCompatActivity() {
             "Kategori + görünen sembol bazında; yalnızca USD döviz grubunda birleştirilir",
             com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT,
             groupedSymbols.map { it.second }, groupedSymbols.map { it.first.second + " • " + it.first.first },
-            240, currency(groupedSymbols.sumOf { it.value }, "TRY"))
+            240, currency(groupedSymbols.sumOf { it.second }, "TRY"))
 
         val equityGroups = active.filter { cat(it) == "Hisse senedi" }.groupBy { visible(it) }
             .mapNotNull { (symbol, rows) ->
@@ -1150,26 +1150,6 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text))
             setPadding(dp(14), dp(16), dp(14), dp(16))
-            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_surface))
-        })
-
-        val dailyReturnsForSharpe = dailyHistory.zipWithNext().mapNotNull { (a, b) ->
-            if (a.marketValue > 0.0) b.marketValue / a.marketValue - 1.0 else null
-        }.filter { it.isFinite() }
-        val averageDailyReturn = dailyReturnsForSharpe.takeIf { it.size >= 2 }?.average()
-        val dailyVariance = if (averageDailyReturn != null) dailyReturnsForSharpe.sumOf {
-            (it - averageDailyReturn) * (it - averageDailyReturn)
-        } / (dailyReturnsForSharpe.size - 1) else 0.0
-        val annualizedSharpe = if (averageDailyReturn != null && dailyVariance > 0.0) {
-            averageDailyReturn / kotlin.math.sqrt(dailyVariance) * kotlin.math.sqrt(252.0)
-        } else null
-        container.addView(TextView(this).apply {
-            text = "PORTFÖY SHARPE ORANI\n" +
-                (annualizedSharpe?.let { String.format(Locale("tr", "TR"), "%.2f", it) } ?: "Yeterli günlük veri yok") +
-                "\nGünlük portföy değer değişimleri • 252 işlem günü • risksiz faiz %0 varsayımı"
-            textSize = 14f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text))
-            setPadding(dp(14), dp(14), dp(14), dp(14))
             setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_surface))
         })
 
