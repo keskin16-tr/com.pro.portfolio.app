@@ -1041,6 +1041,10 @@ class MainActivity : AppCompatActivity() {
                 suffix = if (code == "TRY") " ₺" else " $")
         }
         if (usdTry != null && usdTry > 0.0) {
+            val combinedMonthlyLabels = (0..5).map { offset ->
+                val cal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 5) }
+                String.format(Locale("tr", "TR"), "%02d/%02d", cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.YEAR) % 100)
+            }
             val monthlyTry = (0..5).map { offset ->
                 val cal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 5) }
                 val month = cal.get(java.util.Calendar.MONTH); val year = cal.get(java.util.Calendar.YEAR)
@@ -1055,7 +1059,7 @@ class MainActivity : AppCompatActivity() {
                 sales + dividendsTry
             }
             if (monthlyTry.any { it != 0.0 }) addPortfolioChart(container, "Aylık gerçekleşmiş gelir", "Tek grafikte TRY + USD/USDT • USD/TRY kuruyla TRY'ye çevrildi",
-                com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthlyTry, monthlyLabels, 230, suffix = " ₺")
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthlyTry, combinedMonthlyLabels, 230, suffix = " ₺")
         }
         active.sortedByDescending { it.quantity * (it.lastPrice ?: it.costPrice) }.take(8).forEach { asset ->
             val history = currentPriceSnapshots.filter { it.assetId == asset.id }.sortedBy { it.snapshotDate }.takeLast(30)
