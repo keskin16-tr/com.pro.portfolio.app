@@ -544,8 +544,9 @@ class MainActivity : AppCompatActivity() {
             when {
                 asset.currency.equals(selectedSummaryCurrency, true) -> native
                 rate == null || rate <= 0.0 -> null
-                asset.currency == "USD" && selectedSummaryCurrency == "TRY" -> native * rate
+                (asset.currency == "USD" || asset.currency == "USDT") && selectedSummaryCurrency == "TRY" -> native * rate
                 asset.currency == "TRY" && selectedSummaryCurrency == "USD" -> native / rate
+                (asset.currency == "USDT") && selectedSummaryCurrency == "USD" -> native
                 else -> null
             }
         }
@@ -577,8 +578,9 @@ class MainActivity : AppCompatActivity() {
         fun convert(value: Double, code: String): Double? {
             if (code.equals(selectedSummaryCurrency, true)) return value
             if (rate == null || rate <= 0.0) return null
-            return if (code == "USD" && selectedSummaryCurrency == "TRY") value * rate
-                else if (code == "TRY" && selectedSummaryCurrency == "USD") value / rate else null
+            return if ((code == "USD" || code == "USDT") && selectedSummaryCurrency == "TRY") value * rate
+                else if (code == "TRY" && selectedSummaryCurrency == "USD") value / rate
+                else if (code == "USDT" && selectedSummaryCurrency == "USD") value else null
         }
         val categories = currentAssets.groupBy { categoryLabel(it.category) }.mapNotNull { (name, rows) ->
             val value = rows.sumOf { asset ->
@@ -965,6 +967,28 @@ class MainActivity : AppCompatActivity() {
             })
             return
         }
+        val usdTry = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
+        val fxToTry = mutableMapOf("TRY" to 1.0)
+        if (usdTry != null && usdTry > 0.0) { fxToTry["USD"] = usdTry; fxToTry["USDT"] = usdTry }
+        currentRates.firstOrNull { it.title.contains("Euro", true) }?.let { fxToTry["EUR"] = it.value }
+        currentRates.firstOrNull { it.title.contains("Sterlin", true) }?.let { fxToTry["GBP"] = it.value }
+        fun amountTry(value: Double, currencyCode: String): Double? =
+            fxToTry[currencyCode.uppercase(Locale.ROOT)]?.let { value * it }
+        val convertedAssets = active.mapNotNull { asset ->
+            val factor = fxToTry[asset.currency.uppercase(Locale.ROOT)] ?: return@mapNotNull null
+            asset to factor
+        }
+        if (convertedAssets.isNotEmpty()) {
+            addPortfolioChart(container, "Tüm portföy dağılımı", "TRY karşılığı • USD ve USDT güncel USD/TRY ile çevrildi",
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT,
+                convertedAssets.map { (asset, fx) -> asset.quantity * (asset.lastPrice ?: asset.costPrice) * fx },
+                convertedAssets.map { it.first.ticker }, 230,
+                currency(convertedAssets.sumOf { (asset, fx) -> asset.quantity * (asset.lastPrice ?: asset.costPrice) * fx }, "TRY"))
+            addPortfolioChart(container, "Varlık bazında kâr / zarar", "Tüm desteklenen para birimleri TRY karşılığı",
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
+                convertedAssets.map { (asset, fx) -> (asset.lastPrice ?: asset.costPrice - asset.costPrice) * asset.quantity * fx },
+                convertedAssets.map { it.first.ticker }, maxOf(160, convertedAssets.size * 36 + 20), suffix = " ₺")
+        }
         listOf("TRY", "USD").forEach { code ->
             val group = active.filter { isCurrency(it.currency, code) }
             if (group.isNotEmpty()) {
@@ -1015,6 +1039,23 @@ class MainActivity : AppCompatActivity() {
             if (monthlyValues.any { it != 0.0 }) addPortfolioChart(container, "Aylık gerçekleşmiş gelir", "Satış K/Z + net temettü • $code",
                 com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthlyValues, monthlyLabels, 220,
                 suffix = if (code == "TRY") " ₺" else " $")
+        }
+        if (usdTry != null && usdTry > 0.0) {
+            val monthlyTry = (0..5).map { offset ->
+                val cal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 5) }
+                val month = cal.get(java.util.Calendar.MONTH); val year = cal.get(java.util.Calendar.YEAR)
+                val sales = currentTrades.filter { trade ->
+                    val date = java.util.Calendar.getInstance().apply { timeInMillis = trade.executedAt }
+                    trade.action == "SELL" && date.get(java.util.Calendar.MONTH) == month && date.get(java.util.Calendar.YEAR) == year
+                }.sumOf { trade -> amountTry(trade.realizedProfit, trade.currency) ?: 0.0 }
+                val dividendsTry = currentDividends.filter { dividend ->
+                    val date = java.util.Calendar.getInstance().apply { timeInMillis = dividend.paymentDate }
+                    date.get(java.util.Calendar.MONTH) == month && date.get(java.util.Calendar.YEAR) == year
+                }.sumOf { dividend -> amountTry(dividend.netAmount, dividend.currency) ?: 0.0 }
+                sales + dividendsTry
+            }
+            if (monthlyTry.any { it != 0.0 }) addPortfolioChart(container, "Aylık gerçekleşmiş gelir", "Tek grafikte TRY + USD/USDT • USD/TRY kuruyla TRY'ye çevrildi",
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthlyTry, monthlyLabels, 230, suffix = " ₺")
         }
         active.sortedByDescending { it.quantity * (it.lastPrice ?: it.costPrice) }.take(8).forEach { asset ->
             val history = currentPriceSnapshots.filter { it.assetId == asset.id }.sortedBy { it.snapshotDate }.takeLast(30)
