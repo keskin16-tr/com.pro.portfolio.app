@@ -139,15 +139,17 @@ object PdfExporter {
         val transactionRows = trades.sortedByDescending { it.executedAt }.map { t ->
             listOf(dateFormat.format(Date(t.executedAt)), byId[t.assetId]?.ticker ?: "—",
                 actionLabel(t.action), moneyFormat.format(t.quantity), moneyFormat.format(t.unitPrice),
-                t.currency, moneyFormat.format(t.realizedProfit), t.note)
+                t.currency, moneyFormat.format(t.fee), moneyFormat.format(t.realizedProfit), t.note)
         }.toMutableList()
         val linked = trades.mapNotNull { it.id.takeIf { id -> id > 0L } }.toSet()
         dividends.filter { it.tradeId == null || it.tradeId !in linked }.forEach { d ->
             transactionRows += listOf(dateFormat.format(Date(d.paymentDate)), d.ticker, "Temettü",
-                moneyFormat.format(d.quantityAtPayment), moneyFormat.format(d.grossAmount), d.currency, "0,00", d.note)
+                moneyFormat.format(d.quantityAtPayment), moneyFormat.format(d.grossAmount), d.currency,
+                moneyFormat.format(d.withholdingTax), moneyFormat.format(d.grossAmount),
+                (d.note + " • Ödeme anındaki miktar").trim())
         }
-        drawTable("İŞLEMLER VE TEMETTÜLER", listOf("Tarih", "Sembol", "Tür", "Miktar", "Birim fiyat", "PB", "Gerçekleşen K/Z", "Not"),
-            transactionRows, listOf(66f, 48f, 62f, 48f, 66f, 36f, 80f, 99f))
+        drawTable("İŞLEMLER VE TEMETTÜLER", listOf("Tarih", "Sembol", "Tür", "Miktar", "Birim fiyat", "PB", "Komisyon/stopaj", "Gerçekleşen K/Z", "Not"),
+            transactionRows, listOf(64f, 40f, 50f, 42f, 62f, 34f, 54f, 62f, 125f))
 
         if (pageNumber == 1) {
             canvas.drawText("Rapor, uygulamadaki kayıtlı portföy verilerinden oluşturulmuştur.", margin, pageHeight - 28f, muted)
