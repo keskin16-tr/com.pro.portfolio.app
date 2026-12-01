@@ -20,7 +20,7 @@ class AnalyticsChartView(context: Context) : View(context) {
         set(value) { field = value; invalidate() }
 
     private val palette = intArrayOf(0xFF31D0AA.toInt(), 0xFF6D9BFF.toInt(), 0xFFA78BFA.toInt(),
-        0xFFF5B66B.toInt(), 0xFFEF7895.toInt(), 0xFF65C8E8.toInt(), 0xFFB8D66A.toInt())
+        0xFFF5B66B.toInt(), 0xFFEF4444.toInt(), 0xFF65C8E8.toInt(), 0xFFB8D66A.toInt())
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ContextCompat.getColor(context, R.color.portfolio_muted)
