@@ -49,22 +49,23 @@ object ExcelExporter {
             }
             val byId = assets.associateBy { it.id }
             val tradeRows = mutableListOf<List<Any?>>()
-            tradeRows += listOf("id", "asset_id", "asset_name", "transaction_type", "quantity", "unit_price", "currency", "transaction_date", "notes", "created_at", "applied", "realized_pnl", "realized_pnl_try")
+            tradeRows += listOf("id", "asset_id", "asset_name", "transaction_type", "quantity", "unit_price", "currency", "transaction_date", "notes", "created_at", "applied", "realized_pnl", "realized_pnl_try", "fee")
             trades.forEach { t ->
                 val asset = byId[t.assetId]
                 tradeRows += listOf(t.id, t.assetId, asset?.name?.takeIf { it.isNotBlank() } ?: asset?.ticker.orEmpty(),
                     actionLabel(t.action), t.quantity, t.unitPrice, t.currency, dateFormat.format(Date(t.executedAt)),
                     t.note, t.createdAt?.let { dateFormat.format(Date(it)) }, if (t.applied) 1 else 0,
-                    t.realizedProfit, if (t.currency.equals("TRY", true)) t.realizedProfit else t.realizedProfitTry)
+                    t.realizedProfit, if (t.currency.equals("TRY", true)) t.realizedProfit else t.realizedProfitTry, t.fee)
             }
             val linkedIds = trades.mapNotNull { it.id.takeIf { id -> id > 0L } }.toSet()
             dividends.filter { it.tradeId == null || it.tradeId !in linkedIds }.forEach { d ->
                 tradeRows += listOf(d.id, d.assetId, byId[d.assetId]?.name ?: d.ticker, "Temettü",
-                    d.quantityAtPayment, d.grossAmount, d.currency, dateFormat.format(Date(d.paymentDate)),
-                    d.note, dateFormat.format(Date(d.paymentDate)), 1, 0.0, 0.0)
+                    1.0, d.grossAmount, d.currency, dateFormat.format(Date(d.paymentDate)),
+                    (d.note + " • Ödeme anındaki miktar: " + d.quantityAtPayment).trim(), dateFormat.format(Date(d.paymentDate)),
+                    1, d.grossAmount, if (d.currency.equals("TRY", true)) d.grossAmount else 0.0, d.withholdingTax)
             }
             entry(zip, "xl/worksheets/sheet1.xml", sheetXml(assetRows, listOf(14, 26, 18, 20, 22, 14, 16, 12, 16, 30, 22, 22, 16, 22)))
-            entry(zip, "xl/worksheets/sheet2.xml", sheetXml(tradeRows, listOf(12, 12, 26, 18, 14, 16, 12, 22, 30, 22, 12, 16, 18)))
+            entry(zip, "xl/worksheets/sheet2.xml", sheetXml(tradeRows, listOf(12, 12, 26, 18, 14, 16, 12, 22, 30, 22, 12, 16, 18, 14)))
             zip.finish()
         }
     }
