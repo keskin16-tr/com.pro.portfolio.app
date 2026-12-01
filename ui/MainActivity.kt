@@ -79,12 +79,14 @@ class MainActivity : AppCompatActivity() {
     private val clockHandler = Handler(Looper.getMainLooper())
     private val analyticsRenderHandler = Handler(Looper.getMainLooper())
     private val analyticsRenderTask = Runnable { renderAnalyticsNow() }
+    private val dashboardChartHandler = Handler(Looper.getMainLooper())
+    private val dashboardChartTask = Runnable { renderDashboardChartsNow() }
     private val clockUpdate = object : Runnable {
         override fun run() {
             if (::binding.isInitialized) {
                 val nowText = SimpleDateFormat("EEEE, dd MMMM yyyy • HH:mm:ss", Locale("tr", "TR")).format(Date())
                 binding.tvCurrentDateTime.text = nowText
-                pageClockViews.forEach { it.text = nowText }
+                pageClockViews.forEach { if (it.isShown) it.text = nowText }
                 clockHandler.postDelayed(this, 1_000L)
             }
         }
@@ -560,6 +562,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderDashboardCharts() {
+        dashboardChartHandler.removeCallbacks(dashboardChartTask)
+        dashboardChartHandler.postDelayed(dashboardChartTask, 160L)
+    }
+
+    private fun renderDashboardChartsNow() {
         val container = dashboardChartsContainer ?: return
         container.removeAllViews()
         if (currentAssets.isEmpty()) return
@@ -668,7 +675,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         chartAssets.take(6).forEach { asset ->
-            val history = currentPriceSnapshots.filter { it.assetId == asset.id }.sortedBy { it.snapshotDate }.takeLast(30)
+            val history = snapshotsByAsset[asset.id].orEmpty().sortedBy { it.snapshotDate }.takeLast(30)
             if (history.size >= 2) addPortfolioChart(list, "${asset.ticker} fiyat trendi", "Son ${history.size} kayıt",
                 com.portfolio.app.ui.chart.PortfolioChartView.Type.SPARK, history.map { it.price },
                 history.map { SimpleDateFormat("dd.MM", Locale("tr", "TR")).format(Date(it.snapshotDate)) }, 54)
@@ -965,6 +972,7 @@ class MainActivity : AppCompatActivity() {
             actual.equals(requested, true) || (requested == "USD" && actual.equals("USDT", true))
         container.removeAllViews()
         val active = currentAssets.filter { it.quantity > 0.0 }
+        val snapshotsByAsset = currentPriceSnapshots.groupBy { it.assetId }
         val usdTry = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
         fun valueInTry(value: Double, code: String): Double? = when (code.uppercase(Locale.ROOT)) {
             "TRY" -> value
@@ -1201,6 +1209,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         analyticsRenderHandler.removeCallbacks(analyticsRenderTask)
+        dashboardChartHandler.removeCallbacks(dashboardChartTask)
         clockHandler.removeCallbacks(clockUpdate)
         super.onDestroy()
     }
