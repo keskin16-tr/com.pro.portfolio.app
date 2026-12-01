@@ -1015,12 +1015,12 @@ class MainActivity : AppCompatActivity() {
                 val month = cal.get(java.util.Calendar.MONTH); val year = cal.get(java.util.Calendar.YEAR)
                 val sells = currentTrades.filter { trade ->
                     val date = java.util.Calendar.getInstance().apply { timeInMillis = trade.executedAt }
-                    trade.action == "SELL" && trade.currency.equals(code, true) &&
+                    trade.action == "SELL" && isCurrency(trade.currency, code) &&
                         date.get(java.util.Calendar.MONTH) == month && date.get(java.util.Calendar.YEAR) == year
                 }.sumOf { it.realizedProfit }
                 val divs = currentDividends.filter { dividend ->
                     val date = java.util.Calendar.getInstance().apply { timeInMillis = dividend.paymentDate }
-                    dividend.currency.equals(code, true) && date.get(java.util.Calendar.MONTH) == month &&
+                    isCurrency(dividend.currency, code) && date.get(java.util.Calendar.MONTH) == month &&
                         date.get(java.util.Calendar.YEAR) == year
                 }.sumOf { it.netAmount }
                 sells + divs
@@ -1058,7 +1058,7 @@ class MainActivity : AppCompatActivity() {
                 if (convertedRows.any { it == null }) null else key to convertedRows.filterNotNull().sum()
             }.filter { it.second > 0.0 }.sortedByDescending { it.second }
         if (groupedSymbols.isNotEmpty()) addPortfolioChart(container, "Birleştirilmiş varlık dağılımı",
-            "Kategori + görünen sembol bazında; yalnızca USD döviz grubunda birleştirilir",
+            "Tüm USD ve USDT değerleri güncel USD/TRY ile TRY’ye çevrilir",
             com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT,
             groupedSymbols.map { it.second }, groupedSymbols.map { it.first.second + " • " + it.first.first },
             240, currency(groupedSymbols.sumOf { it.second }, "TRY"))
@@ -1127,6 +1127,10 @@ class MainActivity : AppCompatActivity() {
 
         val dailyHistory = currentSnapshots.sortedBy { it.snapshotDate }.takeLast(31)
         if (dailyHistory.size >= 2) {
+            val dailyLabels = dailyHistory.map { SimpleDateFormat("dd.MM", Locale("tr", "TR")).format(Date(it.snapshotDate)) }
+            addPortfolioChart(container, "Portföy değer geçmişi", "Günlük toplam piyasa değeri • TRY bazında",
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.AREA,
+                dailyHistory.map { it.marketValue }, dailyLabels, 230, suffix = " ₺")
             val dailyPct = dailyHistory.zipWithNext().map { (a, b) ->
                 if (a.marketValue > 0.0) (b.marketValue / a.marketValue - 1.0) * 100.0 else 0.0
             }
