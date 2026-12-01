@@ -283,7 +283,7 @@ object ExcelImporter {
         "YAHOOFINANCE", "YAHOO", "YFINANCE" -> "YAHOO_FINANCE"
         "COINGECKO", "CRYPTO" -> "COINGECKO"
         "FRANKFURTER" -> "FRANKFURTER"
-        "MANUEL", "ELLEGIRIS" -> "MANUAL"
+        "MANUEL", "MANUAL", "ELLEGIRIS" -> "MANUAL"
         else -> "AUTO"
     }
     private fun defaultMarketSymbol(ticker: String, category: String) =
