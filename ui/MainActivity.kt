@@ -32,6 +32,7 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.navigation.NavigationBarView
 import com.portfolio.app.R
 import com.portfolio.app.data.export.ExcelExporter
+import com.portfolio.app.data.export.PdfReportExporter
 import com.portfolio.app.data.local.AssetEntity
 import com.portfolio.app.data.local.DividendEntity
 import com.portfolio.app.data.local.TradeEntity
@@ -90,6 +91,12 @@ class MainActivity : AppCompatActivity() {
     private val createExcelDocument = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     ) { uri: Uri? -> writeExcel(uri) }
+
+    private val createPdfDocument = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri: Uri? -> writePdf(uri) }
+
+    private var dashboardChartSignature: Int? = null
 
     private val importExcelDocument = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -367,8 +374,11 @@ class MainActivity : AppCompatActivity() {
                 analyticsContainer = chartColumn
             }
             if (id == NAV_EXPORT) {
-                content.addView(actionButton("Excel dosyasını oluştur (.xlsx)", R.color.portfolio_green) {
-                    createExcelDocument.launch("PortfolioPro_Rapor.xlsx")
+                content.addView(actionButton("Excel yedeği oluştur (.xlsx)", R.color.portfolio_green) {
+                    createExcelDocument.launch("PortfolioPro_Yedek.xlsx")
+                })
+                content.addView(actionButton("PDF portföy raporu oluştur", R.color.portfolio_orange) {
+                    createPdfDocument.launch("PortfolioPro_Rapor.pdf")
                 })
                 content.addView(actionButton("Excel dosyasından içe aktar", R.color.portfolio_blue) {
                     launchExcelImport()
@@ -549,6 +559,9 @@ class MainActivity : AppCompatActivity() {
         val container = dashboardChartsContainer ?: return
         container.removeAllViews()
         if (currentAssets.isEmpty()) return
+        val signature = listOf(currentAssets, currentTrades, currentDividends, currentRates, selectedSummaryCurrency).hashCode()
+        if (dashboardChartSignature == signature) return
+        dashboardChartSignature = signature
         val rate = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
         val needsFx = currentAssets.any { !it.currency.equals(selectedSummaryCurrency, true) } ||
             currentTrades.any { !it.currency.equals(selectedSummaryCurrency, true) } ||
@@ -1028,6 +1041,31 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Excel raporu kaydedildi.", Toast.LENGTH_LONG).show()
         } catch (error: Exception) {
             Toast.makeText(this, "Excel oluşturulamadı: ${error.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun writePdf(uri: Uri?) {
+        if (uri == null) return
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    contentResolver.openOutputStream(uri)?.use { output ->
+                        val rates = currentRates.associate { rate ->
+                            val code = when {
+                                rate.title.contains("Dolar", true) -> "USD"
+                                rate.title.contains("Euro", true) -> "EUR"
+                                else -> rate.currency.uppercase(Locale.ROOT)
+                            }
+                            code to rate.value
+                        }.toMutableMap()
+                        rates["USDT"] = rates["USD"] ?: rates["USDT"] ?: 0.0
+                        PdfReportExporter.write(output, currentAssets, currentTrades, rates)
+                    } ?: error("PDF dosyası oluşturmak için çıktı akışı açılamadı.")
+                }
+                Toast.makeText(this@MainActivity, "PDF portföy raporu kaydedildi.", Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                Toast.makeText(this@MainActivity, "PDF oluşturulamadı: ${error.message ?: "Bilinmeyen hata"}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
