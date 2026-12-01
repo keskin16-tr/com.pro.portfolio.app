@@ -73,6 +73,11 @@ class MainActivity : AppCompatActivity() {
     private var tradeActionFilter = "Tümü"
     private var tradeCurrencyFilter = "Tümü"
     private var tradeDateFilter = "Tümü"
+    private var assetSearchQuery = ""
+    private var assetBrokerQuery = ""
+    private var assetCategoryFilter = "Tümü"
+    private var assetCurrencyFilter = "Tümü"
+    private var assetPerformanceFilter = "Tümü"
     private var selectedSummaryCurrency = "TRY"
     private var dailyPnlTry: Double? = null
     private var dailyPnlUsd: Double? = null
@@ -334,6 +339,63 @@ class MainActivity : AppCompatActivity() {
                 addFilter(listOf("Tümü", "TRY", "USD")) { tradeCurrencyFilter = it }
                 addFilter(listOf("Tümü", "7 gün", "30 gün", "90 gün", "Bu yıl")) { tradeDateFilter = it }
                 content.addView(filters)
+            }
+            if (id == NAV_ASSETS) {
+                val search = android.widget.EditText(this).apply {
+                    hint = "Sembol veya varlık adı ara"
+                    setSingleLine(true)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text))
+                    setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    addTextChangedListener(object : android.text.TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                            assetSearchQuery = s?.toString().orEmpty()
+                            renderAssetManagement()
+                        }
+                        override fun afterTextChanged(s: android.text.Editable?) = Unit
+                    })
+                }
+                content.addView(search)
+                val brokerSearch = android.widget.EditText(this).apply {
+                    hint = "Aracı kurum / hesap filtrele"
+                    setSingleLine(true)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text))
+                    setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    addTextChangedListener(object : android.text.TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                            assetBrokerQuery = s?.toString().orEmpty()
+                            renderAssetManagement()
+                        }
+                        override fun afterTextChanged(s: android.text.Editable?) = Unit
+                    })
+                }
+                content.addView(brokerSearch)
+                fun addAssetFilter(items: List<String>, onSelect: (String) -> Unit, parent: LinearLayout) {
+                    val spinner = android.widget.Spinner(this@MainActivity).apply {
+                        adapter = android.widget.ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items)
+                        onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+                            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                                onSelect(items[position])
+                                renderAssetManagement()
+                            }
+                        }
+                    }
+                    parent.addView(spinner, LinearLayout.LayoutParams(0, dp(46), 1f))
+                }
+                val firstFilterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                addAssetFilter(
+                    listOf("Tümü", "Hisse (BIST)", "Amerikan Borsaları", "Yatırım Fonu", "Kripto", "Döviz", "Altın", "Emtia", "Tahvil / Bono", "Banka", "Nakit", "Diğer"),
+                    { assetCategoryFilter = it }, firstFilterRow
+                )
+                addAssetFilter(listOf("Tümü", "TRY", "USD", "USDT", "EUR", "GBP", "JPY", "RUB"), { assetCurrencyFilter = it }, firstFilterRow)
+                content.addView(firstFilterRow)
+                val secondFilterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                addAssetFilter(listOf("Tümü", "Kârda", "Zararda", "Fiyatı yok", "Sıfır bakiye"), { assetPerformanceFilter = it }, secondFilterRow)
+                content.addView(secondFilterRow)
             }
             if (id == NAV_ASSETS || id == NAV_TRADES || id == NAV_BIST || id == NAV_CRYPTO) {
                 val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1105,7 +1167,19 @@ class MainActivity : AppCompatActivity() {
         if (history.size >= 2) {
             addAnalyticsChart(performance, "Portföy değer geçmişi", "Son " + history.size + " kayıt • TRY", com.portfolio.app.ui.chart.PortfolioChartView.Type.AREA, history.map { it.marketValue }, historyLabels, 225, suffix = " ₺")
             val dailyPct = history.zipWithNext().map { (a, b) -> if (a.marketValue > 0) (b.marketValue / a.marketValue - 1) * 100 else 0.0 }
-            addAnalyticsChart(performance, "Günlük portföy getirisi", "Bir önceki kayda göre yüzde değişim", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, dailyPct, history.drop(1).map { dayLabel(it.snapshotDate) }, 185, suffix = "%")
+            val dailyDelta = history.zipWithNext().map { (a, b) -> b.marketValue - a.marketValue }
+            val dailyLabels = history.drop(1).map { dayLabel(it.snapshotDate) }
+            addAnalyticsChart(performance, "Günlük portföy değişimi", "Günlük piyasa değeri farkı • dış para giriş/çıkışları da değişime dahildir", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, dailyDelta, dailyLabels, 195, suffix = " ₺")
+            addAnalyticsChart(performance, "Günlük değişim yüzdesi", "Bir önceki günlük portföy kaydına göre yüzde değişim", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, dailyPct, dailyLabels, 185, suffix = "%")
+            val periodReturns = listOf(7, 30, 90).mapNotNull { days ->
+                val cutoff = history.last().snapshotDate - days.toLong() * 86_400_000L
+                val base = history.lastOrNull { it.snapshotDate <= cutoff }
+                if (base != null && base.marketValue > 0.0) {
+                    "${days} gün" to ((history.last().marketValue / base.marketValue) - 1.0) * 100.0
+                } else null
+            }
+            if (periodReturns.isNotEmpty()) addAnalyticsChart(performance, "Dönemsel portföy getirisi", "Son kayıt ile 7 / 30 / 90 gün önceki kayıt karşılaştırması", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, periodReturns.map { it.second }, periodReturns.map { it.first }, 165, suffix = "%")
+
             val indexed = history.map { if (history.first().marketValue > 0) it.marketValue / history.first().marketValue * 100 else 100.0 }
             addAnalyticsChart(performance, "Büyüme endeksi", "İlk kayıt = 100 • zaman içindeki büyüme", com.portfolio.app.ui.chart.PortfolioChartView.Type.LINE, indexed, historyLabels, 185)
             val drawdown = history.map { row ->
@@ -1116,6 +1190,27 @@ class MainActivity : AppCompatActivity() {
         } else {
             performance.addView(TextView(this).apply { text = "Portföy geçmişi için farklı günlerde en az iki snapshot gerekir."; textSize = 12f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted)); setPadding(0, dp(8), 0, dp(10)) })
         }
+        val todayStart = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val dailyAssetMoves = active.mapNotNull { asset ->
+            val previous = snapshotsByAsset[asset.id].orEmpty()
+                .filter { it.snapshotDate < todayStart }
+                .maxByOrNull { it.snapshotDate } ?: return@mapNotNull null
+            val currentPrice = asset.lastPrice ?: return@mapNotNull null
+            val nativeChange = (currentPrice - previous.price) * asset.quantity
+            val tryChange = toTry(nativeChange, asset.currency) ?: return@mapNotNull null
+            if (!tryChange.isFinite()) null else symbol(asset) to tryChange
+        }.sortedByDescending { it.second }
+        if (dailyAssetMoves.isNotEmpty()) {
+            val movers = addAnalyticsSection(container, "06 • Günlük varlık hareketleri", "Önceki günlük fiyat kaydına göre fiyat kaynaklı K/Z • TRY", R.color.portfolio_orange)
+            val winners = dailyAssetMoves.filter { it.second > 0.0 }.take(10)
+            val losers = dailyAssetMoves.filter { it.second < 0.0 }.sortedBy { it.second }.take(10)
+            if (winners.isNotEmpty()) addAnalyticsChart(movers, "Günlük en çok yükselen 10", "Pozisyon miktarıyla ağırlıklandırılmış katkı", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, winners.map { it.second }, winners.map { it.first }, maxOf(175, winners.size * 33 + 24), suffix = " ₺")
+            if (losers.isNotEmpty()) addAnalyticsChart(movers, "Günlük en çok düşen 10", "Pozisyon miktarıyla ağırlıklandırılmış katkı", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, losers.map { it.second }, losers.map { it.first }, maxOf(175, losers.size * 33 + 24), suffix = " ₺")
+        }
+
         val returns = history.zipWithNext().mapNotNull { (a, b) -> if (a.marketValue > 0) b.marketValue / a.marketValue - 1 else null }.filter { it.isFinite() }
         val avg = returns.takeIf { it.size > 1 }?.average()
         val variance = if (avg != null) returns.sumOf { (it - avg) * (it - avg) } / (returns.size - 1) else 0.0
@@ -1149,6 +1244,10 @@ class MainActivity : AppCompatActivity() {
             val values = rows.mapNotNull { marketTry(it) }; if (values.size == rows.size) name to values.sum() else null
         }.sortedByDescending { it.second }
         if (cryptos.isNotEmpty()) addAnalyticsChart(allocation, "Kripto varlıklar", "USDT diğer kripto varlıklarla aynı grupta • TRY", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, cryptos.map { it.second }, cryptos.map { it.first }, maxOf(180, cryptos.size * 34 + 24), suffix = " ₺")
+        val topHoldings = active.mapNotNull { asset -> marketTry(asset)?.let { symbol(asset) to it } }
+            .filter { it.second > 0.0 }.sortedByDescending { it.second }.take(10)
+        if (topHoldings.isNotEmpty()) addAnalyticsChart(allocation, "En büyük 10 pozisyon", "Portföy içindeki piyasa değeri • TRY", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, topHoldings.map { it.second }, topHoldings.map { it.first }, maxOf(180, topHoldings.size * 33 + 24), suffix = " ₺")
+
 
         // 3. Profit and loss
         val pnlSection = addAnalyticsSection(container, "03 • Kâr / zarar analizi", "Pozisyon performansı, gerçekleşen sonuç ve kazananlar", R.color.portfolio_green)
@@ -1572,10 +1671,54 @@ class MainActivity : AppCompatActivity() {
         val list = pageLists[NAV_ASSETS] ?: return
         list.removeAllViews()
         if (currentAssets.isEmpty()) {
-            list.addView(TextView(this).apply { text = "Henüz varlık yok. Üstteki Varlık ekle butonunu kullanın."; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted)); setPadding(0, dp(12), 0, dp(12)) })
+            list.addView(TextView(this).apply {
+                text = "Henüz varlık yok. Üstteki Varlık ekle butonunu kullanın."
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                setPadding(0, dp(12), 0, dp(12))
+            })
             return
         }
-        currentAssets.forEach { asset ->
+        val filteredAssets = currentAssets.filter { asset ->
+            val query = assetSearchQuery.trim()
+            val matchesQuery = query.isBlank() ||
+                asset.ticker.contains(query, true) ||
+                asset.name.contains(query, true) ||
+                asset.notes.contains(query, true) ||
+                asset.marketSymbol.contains(query, true)
+            val brokerQuery = assetBrokerQuery.trim()
+            val matchesBroker = brokerQuery.isBlank() ||
+                asset.broker.contains(brokerQuery, true) ||
+                asset.portfolioName.contains(brokerQuery, true)
+            val matchesCategory = assetCategoryFilter == "Tümü" || categoryLabel(asset.category) == assetCategoryFilter
+            val matchesCurrency = assetCurrencyFilter == "Tümü" || asset.currency.equals(assetCurrencyFilter, true)
+            val currentPrice = asset.lastPrice
+            val pnl = ((currentPrice ?: asset.costPrice) - asset.costPrice) * asset.quantity
+            val matchesPerformance = when (assetPerformanceFilter) {
+                "Kârda" -> asset.quantity > 0.0 && pnl > 1e-8
+                "Zararda" -> asset.quantity > 0.0 && pnl < -1e-8
+                "Fiyatı yok" -> currentPrice == null || currentPrice <= 0.0
+                "Sıfır bakiye" -> asset.quantity <= 0.0
+                else -> true
+            }
+            matchesQuery && matchesBroker && matchesCategory && matchesCurrency && matchesPerformance
+        }
+        list.addView(TextView(this).apply {
+            text = "${filteredAssets.size} / ${currentAssets.size} varlık gösteriliyor"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_green))
+            setPadding(0, dp(8), 0, dp(10))
+        })
+        if (filteredAssets.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "Seçili filtrelerle eşleşen varlık bulunamadı. Filtreleri 'Tümü' konumuna getirin veya arama alanlarını temizleyin."
+                textSize = 13f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                setPadding(0, dp(12), 0, dp(16))
+            })
+            return
+        }
+        filteredAssets.forEach { asset ->
             val card = com.google.android.material.card.MaterialCardView(this).apply {
                 radius = dp(16).toFloat()
                 setCardBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_surface))
@@ -1584,15 +1727,20 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
             }
             val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14)) }
-            val value = asset.quantity * (asset.lastPrice ?: asset.costPrice)
+            val price = asset.lastPrice ?: asset.costPrice
+            val value = asset.quantity * price
+            val pnl = (price - asset.costPrice) * asset.quantity
+            val pnlPercent = if (asset.costPrice > 0.0) (price / asset.costPrice - 1.0) * 100.0 else 0.0
             column.addView(TextView(this).apply {
                 text = "${asset.ticker} — ${asset.name}"
                 textSize = 16f; typeface = Typeface.DEFAULT_BOLD
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text))
             })
             column.addView(TextView(this).apply {
-                text = "${categoryLabel(asset.category)} • ${asset.broker}\nMiktar: ${formatNumber(asset.quantity)} • Ort. maliyet: ${currency(asset.costPrice, asset.currency)}\nPiyasa değeri: ${currency(value, asset.currency)}\nKaynak: ${sourceLabel(asset.priceSource)}"
-                textSize = 13f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted)); setPadding(0, dp(6), 0, dp(10))
+                text = "${categoryLabel(asset.category)} • ${asset.broker}\nMiktar: ${formatNumber(asset.quantity)} • Ort. maliyet: ${currency(asset.costPrice, asset.currency)}\nSon fiyat: ${currency(price, asset.currency)} • Piyasa değeri: ${currency(value, asset.currency)}\nK/Z: ${currency(pnl, asset.currency)} (${String.format(Locale("tr", "TR"), "%+.2f%%", pnlPercent)})\nKaynak: ${sourceLabel(asset.priceSource)}"
+                textSize = 12.5f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                setPadding(0, dp(6), 0, dp(10))
             })
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             actions.addView(actionButton("Düzenle", R.color.portfolio_blue) { showEditAssetDialog(asset) }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
