@@ -21,6 +21,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 class MainViewModel(application:Application):AndroidViewModel(application){
  private val database=AppDatabase.getDatabase(application)
  private val repository=PortfolioRepository(database)
@@ -60,12 +64,19 @@ class MainViewModel(application:Application):AndroidViewModel(application){
  val snapshots:StateFlow<List<PortfolioSnapshotEntity>> = repository.allSnapshots.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5_000),emptyList())
  init{
   viewModelScope.launch{
+   val quoteSemaphore = Semaphore(permits = 4)
    while(isActive){
     val latestAssets=runCatching { database.assetDao().getAssetsOnce() }.getOrDefault(emptyList())
-    latestAssets.forEach{asset->
-     val quote=runCatching { marketData.fetchQuote(asset) }.getOrNull()
-     if(quote!=null) runCatching { repository.updatePrice(asset.id,quote.price,quote.updatedAt) }
-     else if(asset.priceSource=="MANUAL") runCatching { repository.recordCurrentPriceSnapshot(asset.id) }
+    latestAssets.filterNot { it.priceSource.equals("MANUAL", true) }.map { asset ->
+     async {
+      quoteSemaphore.withPermit {
+       val quote=runCatching { marketData.fetchQuote(asset) }.getOrNull()
+       if(quote!=null) runCatching { repository.updatePrice(asset.id,quote.price,quote.updatedAt) }
+      }
+     }
+    }.awaitAll()
+    latestAssets.filter { it.priceSource.equals("MANUAL", true) }.forEach { asset ->
+     runCatching { repository.recordCurrentPriceSnapshot(asset.id) }
     }
     runCatching { repository.recordDailySnapshot() }
     runCatching { _priceSnapshots.value = database.assetPriceSnapshotDao().getAll() }
