@@ -402,16 +402,23 @@ class PortfolioRepository(private val database: AppDatabase) {
         assetDao.updatePosition(assetId, quantity, averageCost)
     }
 
-    suspend fun recordDailySnapshot() {
-        val assets = assetDao.getAssetsOnce()
+    suspend fun recordDailySnapshot(usdTry: Double? = null) {
+        val assets = assetDao.getAssetsOnce().filter { it.quantity > 0.0 }
         if (assets.isEmpty()) return
+        val hasUsd = assets.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) }
+        val rate = usdTry?.takeIf { it.isFinite() && it > 0.0 }
+        if (hasUsd && rate == null) return
+        // Snapshots use a single TRY base so mixed TRY/USD portfolios never produce misleading charts.
+        if (assets.any { it.currency.uppercase() !in setOf("TRY", "USD", "USDT") }) return
         val calendar = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }
         val day = calendar.timeInMillis
         if ((snapshotDao.latestDate() ?: Long.MIN_VALUE) >= day) return
-        val marketValue = assets.sumOf { it.quantity * (it.lastPrice ?: it.costPrice) }
-        val investedValue = assets.sumOf { it.quantity * it.costPrice }
+        fun toTry(value: Double, currency: String): Double =
+            if (currency.equals("TRY", true)) value else value * (rate ?: 1.0)
+        val marketValue = assets.sumOf { toTry(it.quantity * (it.lastPrice ?: it.costPrice), it.currency) }
+        val investedValue = assets.sumOf { toTry(it.quantity * it.costPrice, it.currency) }
         snapshotDao.insert(PortfolioSnapshotEntity(day, marketValue, investedValue, assets.size))
     }
 
@@ -434,7 +441,7 @@ class PortfolioRepository(private val database: AppDatabase) {
     }
 
     suspend fun dailyProfitLoss(currency: String): Double? {
-        val assets = assetDao.getAssetsOnce().filter { it.currency.equals(currency, true) && it.quantity > 0.0 }
+        val assets = assetDao.getAssetsOnce().filter { (it.currency.equals(currency, true) || (currency.equals("USD", true) && it.currency.equals("USDT", true))) && it.quantity > 0.0 }
         val today = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
