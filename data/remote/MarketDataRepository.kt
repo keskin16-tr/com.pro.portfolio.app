@@ -12,18 +12,21 @@ class MarketDataRepository {
             "MANUAL" -> null
             "YAHOO_FINANCE" -> runCatching {
                 when {
-                    asset.category.equals("FX", true) || asset.ticker.uppercase() in setOf("USD", "EUR", "GBP", "JPY", "RUB") -> fetchYahoo(asset, true)
-                    asset.category.equals("CRYPTO", true) && asset.marketSymbol.contains("/") -> fetchCrypto(asset)
+                    asset.category.equals("FX", true) || asset.ticker.uppercase() in setOf("USD", "EUR", "GBP", "JPY", "RUB") ->
+                        fetchYahoo(asset, true) ?: fetchFx(asset.copy(marketSymbol = asset.ticker + "/" + asset.currency))
+                    asset.category.equals("CRYPTO", true) -> fetchCrypto(asset)
                     asset.category.equals("COMMODITY", true) || asset.category.equals("GOLD", true) -> fetchMetal(asset)
                     else -> fetchYahoo(asset)
                 }
             }.getOrNull()
             "COINGECKO" -> runCatching { fetchCrypto(asset) }.getOrNull()
-            "FRANKFURTER" -> runCatching { fetchFx(asset) }.getOrNull()
+            "FRANKFURTER" -> runCatching {
+                fetchFx(asset) ?: if (asset.category.equals("FX", true)) fetchYahoo(asset, true) else null
+            }.getOrNull()
             else -> runCatching {
                 when(asset.category.uppercase()) {
                     "CRYPTO","KRIPTO" -> fetchCrypto(asset)
-                    "FX","DOVIZ","DÖVİZ" -> fetchFx(asset)
+                    "FX","DOVIZ","DÖVİZ" -> fetchYahoo(asset, true) ?: fetchFx(asset.copy(marketSymbol = asset.ticker + "/" + asset.currency))
                     "COMMODITY","GOLD" -> fetchMetal(asset)
                     else -> fetchYahoo(asset)
                 }
@@ -40,7 +43,10 @@ class MarketDataRepository {
         }
         val isFx = forceFxPair || asset.category.equals("FX", true) ||
             (asset.ticker.uppercase() in setOf("USD", "EUR", "GBP", "JPY", "RUB") && asset.currency.equals("TRY", true))
-        val symbol = if (isFx && !rawSymbol.endsWith("=X") && !rawSymbol.contains("=")) rawSymbol + asset.currency.uppercase() + "=X" else rawSymbol
+        val normalizedPair = rawSymbol.replace("/", "").replace("-", "")
+        val symbol = if (isFx && !rawSymbol.endsWith("=X") && !rawSymbol.contains("=")) {
+            (if (normalizedPair.endsWith(asset.currency.uppercase())) normalizedPair else normalizedPair + asset.currency.uppercase()) + "=X"
+        } else if (isFx && rawSymbol.contains("/") && !rawSymbol.endsWith("=X")) normalizedPair + "=X" else rawSymbol
         val meta=YahooFinanceApiService.instance.getStockPrice(symbol).chart?.result?.firstOrNull()?.meta?:return null
         val price=meta.regularMarketPrice?:return null
         val quoteCurrency=meta.currency?:asset.currency
@@ -77,9 +83,16 @@ class MarketDataRepository {
     }
 
     private suspend fun fetchFx(asset:AssetEntity):PriceQuote? {
-        val pair=asset.marketSymbol.ifBlank{asset.ticker}.uppercase().replace("/","_").replace("-","_")
-        val parts=pair.split("_");val base=parts.getOrNull(0)?:return null;val quote=parts.getOrNull(1)?:asset.currency
-        if(!quote.equals(asset.currency,true)) return null
+        val pair = asset.marketSymbol.ifBlank { asset.ticker }.uppercase().replace("=X", "").replace("/", "_").replace("-", "_")
+        val parts = if (pair.contains("_")) pair.split("_") else {
+            val quoteCode = asset.currency.uppercase()
+            if (pair.endsWith(quoteCode) && pair.length > quoteCode.length)
+                listOf(pair.dropLast(quoteCode.length), quoteCode)
+            else listOf(pair, quoteCode)
+        }
+        val base = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: return null
+        val quote = parts.getOrNull(1) ?: asset.currency
+        if (!quote.equals(asset.currency, true)) return null
         val price=FrankfurterApiService.instance.getExchangeRates(base,quote).rates[quote]?:return null
         return PriceQuote(pair,price,quote,"Frankfurter")
     }
