@@ -961,6 +961,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun addAnalyticsSection(container: LinearLayout, title: String, subtitle: String, accent: Int): LinearLayout {
+        val card = com.google.android.material.card.MaterialCardView(this).apply {
+            radius = dp(20).toFloat(); cardElevation = dp(2).toFloat()
+            setCardBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_surface))
+            strokeWidth = dp(1); setStrokeColor(ColorStateList.valueOf(0x333F5878))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14); bottomMargin = dp(2) }
+        }
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(15), dp(14), dp(15), dp(15)) }
+        outer.addView(TextView(this).apply {
+            text = title.uppercase(Locale("tr", "TR")); textSize = 12f; letterSpacing = 0.08f
+            typeface = Typeface.DEFAULT_BOLD; setTextColor(ContextCompat.getColor(this@MainActivity, accent))
+        })
+        outer.addView(TextView(this).apply {
+            text = subtitle; textSize = 11f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+            setPadding(0, dp(3), 0, dp(8))
+        })
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        outer.addView(body); card.addView(outer); container.addView(card)
+        return body
+    }
+
+    private fun addAnalyticsChart(
+        container: LinearLayout, title: String, subtitle: String,
+        type: com.portfolio.app.ui.chart.PortfolioChartView.Type,
+        values: List<Double>, labels: List<String>, height: Int = 210,
+        center: String = "", suffix: String = ""
+    ) {
+        if (values.isEmpty()) return
+        val card = com.google.android.material.card.MaterialCardView(this).apply {
+            radius = dp(15).toFloat(); setCardBackgroundColor(0xFF101827.toInt())
+            strokeWidth = dp(1); setStrokeColor(ColorStateList.valueOf(0x223F5878))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(5) }
+        }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), dp(8), dp(11), dp(7)) }
+        addPortfolioChart(content, title, subtitle, type, values, labels, height, center, suffix)
+        card.addView(content); container.addView(card)
+    }
+
     private fun renderAnalytics() {
         analyticsRenderHandler.removeCallbacks(analyticsRenderTask)
         analyticsRenderHandler.postDelayed(analyticsRenderTask, 180L)
@@ -968,207 +1006,234 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderAnalyticsNow() {
         val container = analyticsContainer ?: return
-        fun isCurrency(actual: String, requested: String) =
-            actual.equals(requested, true) || (requested == "USD" && actual.equals("USDT", true))
         container.removeAllViews()
         val active = currentAssets.filter { it.quantity > 0.0 }
         val snapshotsByAsset = currentPriceSnapshots.groupBy { it.assetId }
         val usdTry = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
-        fun valueInTry(value: Double, code: String): Double? = when (code.uppercase(Locale.ROOT)) {
+        fun toTry(value: Double, code: String): Double? = when (code.uppercase(Locale.ROOT)) {
             "TRY" -> value
             "USD", "USDT" -> usdTry?.takeIf { it > 0.0 }?.let { value * it }
             else -> null
         }
+        fun symbol(a: AssetEntity) = a.ticker.trim().ifBlank { a.name.trim() }.uppercase(Locale.ROOT)
+        fun groupName(a: AssetEntity): String {
+            val c = a.category.trim().uppercase(Locale.ROOT)
+            val t = symbol(a)
+            return when {
+                t == "USDT" || c in setOf("CRYPTO", "KRIPTO", "KRİPTO") -> "Kripto"
+                t == "USD" || c in setOf("FOREX", "CURRENCY", "DÖVİZ", "DOVIZ") -> "Döviz"
+                c in setOf("GOLD", "SILVER", "METAL", "KIYMETLI_MADEN", "KIYMETLIMADEN", "COMMODITY") || t in setOf("AU", "AG", "XAU", "XAG") -> "Altın / Emtia"
+                c in setOf("STOCK", "BIST", "HISSE", "US_STOCK", "USA_STOCK", "NASDAQ", "NYSE") -> "Hisse senedi"
+                else -> categoryLabel(a.category)
+            }
+        }
+        fun marketTry(a: AssetEntity) = toTry(a.quantity * (a.lastPrice ?: a.costPrice), a.currency)
+        fun pnlTry(a: AssetEntity) = toTry(((a.lastPrice ?: a.costPrice) - a.costPrice) * a.quantity, a.currency)
+        fun realizedTry(t: TradeEntity) = if (t.currency.equals("TRY", true)) t.realizedProfit else
+            t.realizedProfitTry.takeIf { it != 0.0 } ?: (toTry(t.realizedProfit, t.currency) ?: 0.0)
+        fun dividendTry(d: DividendEntity) = toTry(d.netAmount, d.currency) ?: 0.0
+        fun dayLabel(ts: Long) = SimpleDateFormat("dd.MM", Locale("tr", "TR")).format(Date(ts))
+        fun ema(data: List<Double>, period: Int): List<Double> {
+            if (data.isEmpty()) return emptyList()
+            val alpha = 2.0 / (period + 1.0)
+            val out = mutableListOf(data.first())
+            for (i in 1 until data.size) out.add(data[i] * alpha + out.last() * (1.0 - alpha))
+            return out
+        }
+        fun rsi(data: List<Double>, period: Int = 14): List<Double> {
+            if (data.size <= period) return emptyList()
+            return (period until data.size).map { index ->
+                var up = 0.0; var down = 0.0
+                for (i in index - period + 1..index) {
+                    val delta = data[i] - data[i - 1]
+                    if (delta >= 0) up += delta else down -= delta
+                }
+                val loss = down / period
+                if (loss == 0.0) 100.0 else 100.0 - 100.0 / (1.0 + (up / period) / loss)
+            }
+        }
         if (active.isEmpty()) {
             container.addView(TextView(this).apply {
-                text = "Grafikleri görüntülemek için portföye varlık ekleyin."
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                text = "Analiz Merkezi\n\nGrafikleri görmek için portföyüne varlık ekle."
+                textSize = 15f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                setPadding(dp(16), dp(22), dp(16), dp(22))
             })
             return
         }
-        listOf("TRY", "USD").forEach { code ->
-            val group = active.filter { isCurrency(it.currency, code) }
-            if (group.isNotEmpty()) {
-                container.addView(TextView(this).apply {
-                    text = if (code == "TRY") "TÜRK LİRASI PORTFÖYÜ" else "ABD DOLARI PORTFÖYÜ"
-                    textSize = 13f; typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_green))
-                    setPadding(0, dp(18), 0, dp(4))
-                })
-                val market = group.map { it.quantity * (it.lastPrice ?: it.costPrice) }
-                val unrealized = group.map { ((it.lastPrice ?: it.costPrice) - it.costPrice) * it.quantity }
-                addPortfolioChart(container, "Varlık dağılımı", "Güncel piyasa değerine göre • $code",
-                    com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT, market, group.map { it.ticker }, 220,
-                    currency(market.sum(), code))
-                addPortfolioChart(container, "Gerçekleşmemiş kâr / zarar", "Ortalama maliyet ile son fiyat farkı • $code",
-                    com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, unrealized, group.map { it.ticker },
-                    maxOf(160, group.size * 36 + 20), suffix = if (code == "TRY") " ₺" else " $")
-                val realized = currentTrades.filter { it.action == "SELL" && isCurrency(it.currency, code) }.sumOf { it.realizedProfit }
-                val dividends = currentDividends.filter { isCurrency(it.currency, code) }.sumOf { it.netAmount }
-                val pnlCard = TextView(this).apply {
-                    text = "Gerçekleşmiş satış K/Z: ${currency(realized, code)}\nNet temettü: ${currency(dividends, code)}\nToplam gerçekleşmiş gelir: ${currency(realized + dividends, code)}"
-                    textSize = 12f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
-                    setPadding(0, dp(8), 0, dp(4))
-                }
-                container.addView(pnlCard)
-            }
-        }
-        listOf("TRY", "USD").forEach { code ->
-            val monthlyLabels = (0..5).map { offset ->
-                val cal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 5) }
-                String.format(Locale("tr", "TR"), "%02d/%02d", cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.YEAR) % 100)
-            }
-            val monthlyValues = (0..5).map { offset ->
-                val cal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 5) }
-                val month = cal.get(java.util.Calendar.MONTH); val year = cal.get(java.util.Calendar.YEAR)
-                val sells = currentTrades.filter { trade ->
-                    val date = java.util.Calendar.getInstance().apply { timeInMillis = trade.executedAt }
-                    trade.action == "SELL" && isCurrency(trade.currency, code) &&
-                        date.get(java.util.Calendar.MONTH) == month && date.get(java.util.Calendar.YEAR) == year
-                }.sumOf { it.realizedProfit }
-                val divs = currentDividends.filter { dividend ->
-                    val date = java.util.Calendar.getInstance().apply { timeInMillis = dividend.paymentDate }
-                    isCurrency(dividend.currency, code) && date.get(java.util.Calendar.MONTH) == month &&
-                        date.get(java.util.Calendar.YEAR) == year
-                }.sumOf { it.netAmount }
-                sells + divs
-            }
-            if (monthlyValues.any { it != 0.0 }) addPortfolioChart(container, "Aylık gerçekleşmiş gelir", "Satış K/Z + net temettü • $code",
-                com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthlyValues, monthlyLabels, 220,
-                suffix = if (code == "TRY") " ₺" else " $")
-        }
-        active.sortedByDescending { it.quantity * (it.lastPrice ?: it.costPrice) }.take(8).forEach { asset ->
-            val history = snapshotsByAsset[asset.id].orEmpty().sortedBy { it.snapshotDate }.takeLast(30)
-            if (history.size >= 2) {
-                val labels = history.map { SimpleDateFormat("dd.MM", Locale("tr", "TR")).format(Date(it.snapshotDate)) }
-                addPortfolioChart(container, asset.ticker + " fiyat geçmişi", "Son ${history.size} kayıt • ${asset.currency}",
-                    com.portfolio.app.ui.chart.PortfolioChartView.Type.AREA, history.map { it.price }, labels, 210,
-                    suffix = if (asset.currency == "TRY") " ₺" else " $")
-            }
-        }
-        // 5.0 analytics: group by visible symbol + category, never by provider query symbol.
-        fun visible(asset: AssetEntity) = asset.ticker.trim().ifBlank { asset.name.trim() }.uppercase(Locale.ROOT)
-        fun cat(asset: AssetEntity): String {
-            val c = asset.category.trim().uppercase(Locale.ROOT)
-            val v = visible(asset)
-            return when {
-                v == "USDT" -> "Kripto"
-                v == "USD" || c in setOf("FOREX", "CURRENCY", "DÖVİZ", "DOVIZ") -> "Döviz"
-                c in setOf("GOLD", "SILVER", "METAL", "KIYMETLI_MADEN", "KIYMETLIMADEN") || v in setOf("AU", "AG", "XAU", "XAG", "TRY") -> "Emtia"
-                c in setOf("STOCK", "BIST", "HISSE", "US_STOCK", "USA_STOCK", "NASDAQ", "NYSE") -> "Hisse senedi"
-                c in setOf("CRYPTO", "KRIPTO", "KRİPTO") -> "Kripto"
-                else -> categoryLabel(asset.category)
-            }
-        }
-        val groupedSymbols = active.groupBy { cat(it) to if (cat(it) == "Döviz") "USD" else visible(it) }
-            .mapNotNull { (key, rows) ->
-                val convertedRows = rows.map { valueInTry(it.quantity * (it.lastPrice ?: it.costPrice), it.currency) }
-                if (convertedRows.any { it == null }) null else key to convertedRows.filterNotNull().sum()
-            }.filter { it.second > 0.0 }.sortedByDescending { it.second }
-        if (groupedSymbols.isNotEmpty()) addPortfolioChart(container, "Birleştirilmiş varlık dağılımı",
-            "Tüm USD ve USDT değerleri güncel USD/TRY ile TRY’ye çevrilir",
-            com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT,
-            groupedSymbols.map { it.second }, groupedSymbols.map { it.first.second + " • " + it.first.first },
-            240, currency(groupedSymbols.sumOf { it.second }, "TRY"))
 
-        val equityGroups = active.filter { cat(it) == "Hisse senedi" }.groupBy { visible(it) }
-            .mapNotNull { (symbol, rows) ->
-                val convertedRows = rows.map { valueInTry(it.quantity * (it.lastPrice ?: it.costPrice), it.currency) }
-                if (convertedRows.any { it == null }) null else symbol to convertedRows.filterNotNull().sum()
-            }.sortedByDescending { it.second }
-        if (equityGroups.isNotEmpty()) addPortfolioChart(container, "ABD + BİST hisseleri",
-            "Tek grafikte, görünen sembole göre birleştirilmiş piyasa değeri",
-            com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
-            equityGroups.map { it.second }, equityGroups.map { it.first },
-            maxOf(180, equityGroups.size * 36 + 24), suffix = " ₺")
+        val totalTry = active.mapNotNull { marketTry(it) }.sum()
+        val openPnl = active.mapNotNull { pnlTry(it) }.sum()
+        val realized = currentTrades.filter { it.action == "SELL" }.sumOf { realizedTry(it) }
+        val dividendTotal = currentDividends.sumOf { dividendTry(it) }
+        val invested = active.mapNotNull { toTry(it.quantity * it.costPrice, it.currency) }.sum()
+        val totalReturn = openPnl + realized + dividendTotal
+        val returnPct = if (invested > 0.0) totalReturn / invested * 100.0 else 0.0
 
-        val cryptoGroups = active.filter { cat(it) == "Kripto" }.groupBy { visible(it) }
-            .mapNotNull { (symbol, rows) ->
-                val convertedRows = rows.map { valueInTry(it.quantity * (it.lastPrice ?: it.costPrice), it.currency) }
-                if (convertedRows.any { it == null }) null else symbol to convertedRows.filterNotNull().sum()
-            }.sortedByDescending { it.second }
-        if (cryptoGroups.isNotEmpty()) addPortfolioChart(container, "Kripto varlıklar",
-            "Aynı görünen ada sahip kayıtlar birleştirildi",
-            com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
-            cryptoGroups.map { it.second }, cryptoGroups.map { it.first },
-            maxOf(180, cryptoGroups.size * 36 + 24), suffix = " ₺")
-
-        val pnlRows = active.map { asset ->
-            val unrealized = (asset.lastPrice ?: asset.costPrice).minus(asset.costPrice) * asset.quantity
-            val realized = currentTrades.filter { it.assetId == asset.id && it.action == "SELL" }.sumOf { it.realizedProfit }
-            val invested = asset.costPrice * asset.quantity
-            Triple(visible(asset), unrealized + realized, if (invested > 0.0) (unrealized + realized) / invested * 100.0 else 0.0)
-        }.filter { it.second.isFinite() }
-        val winners = pnlRows.sortedByDescending { it.third }.take(8)
-        val losers = pnlRows.sortedBy { it.third }.take(8)
-        if (winners.isNotEmpty()) addPortfolioChart(container, "En çok kazandıranlar",
-            "Gerçekleşmemiş + gerçekleşmiş satış getirisi (%)",
-            com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
-            winners.map { it.third }, winners.map { it.first }, maxOf(180, winners.size * 36 + 24), suffix = "%")
-        if (losers.isNotEmpty()) addPortfolioChart(container, "En çok kaybettirenler",
-            "Gerçekleşmemiş + gerçekleşmiş satış getirisi (%)",
-            com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
-            losers.map { it.third }, losers.map { it.first }, maxOf(180, losers.size * 36 + 24), suffix = "%")
-
-        val dividendGroups = currentDividends.groupBy { it.ticker.uppercase(Locale.ROOT) }
-            .mapNotNull { (symbol, rows) ->
-                val convertedRows = rows.map { valueInTry(it.netAmount, it.currency) }
-                if (convertedRows.any { it == null }) null else symbol to convertedRows.filterNotNull().sum()
-            }.sortedByDescending { it.second }
-        if (dividendGroups.isNotEmpty()) addPortfolioChart(container, "Temettü gelirleri",
-            "Net temettü toplamı • aynı semboller birleştirildi",
-            com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
-            dividendGroups.map { it.second }, dividendGroups.map { it.first },
-            maxOf(180, dividendGroups.size * 36 + 24), suffix = " ₺")
-        val dividendMonths = (0..11).map { offset -> java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 11) } }
-        val monthlyDividends = dividendMonths.map { month ->
-            currentDividends.filter { d ->
-                val date = java.util.Calendar.getInstance().apply { timeInMillis = d.paymentDate }
-                date.get(java.util.Calendar.YEAR) == month.get(java.util.Calendar.YEAR) &&
-                    date.get(java.util.Calendar.MONTH) == month.get(java.util.Calendar.MONTH)
-            }.sumOf { valueInTry(it.netAmount, it.currency) ?: 0.0 }
+        val hero = com.google.android.material.card.MaterialCardView(this).apply {
+            radius = dp(22).toFloat(); setCardBackgroundColor(0xFF14243A.toInt())
+            strokeWidth = dp(1); setStrokeColor(ColorStateList.valueOf(0x554C78A8))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
         }
-        if (monthlyDividends.any { it != 0.0 }) addPortfolioChart(container, "Aylık temettü grafiği",
-            "Son 12 ay • net ödeme • USD ve USDT TRY cinsine çevrildi", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR,
-            monthlyDividends, dividendMonths.map { String.format(Locale("tr", "TR"), "%02d/%02d",
-                it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 220, suffix = " ₺")
+        val heroBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(17), dp(16), dp(17), dp(15)) }
+        heroBody.addView(TextView(this).apply {
+            text = "PORTFÖY ANALİZ MERKEZİ"; textSize = 11f; letterSpacing = 0.12f
+            typeface = Typeface.DEFAULT_BOLD; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_green))
+        })
+        heroBody.addView(TextView(this).apply {
+            text = currency(totalTry, "TRY"); textSize = 27f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text)); setPadding(0, dp(5), 0, dp(2))
+        })
+        heroBody.addView(TextView(this).apply {
+            text = "Toplam getiri  " + String.format(Locale("tr", "TR"), "%+.2f%%", returnPct) + "  •  " + currency(totalReturn, "TRY")
+            textSize = 13f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(ContextCompat.getColor(this@MainActivity, if (totalReturn >= 0) R.color.portfolio_green else R.color.portfolio_orange))
+        })
+        val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, 0) }
+        listOf("VARLIK" to active.size.toString(), "KAZANÇ" to active.count { (pnlTry(it) ?: 0.0) > 0 }.toString(),
+            "KAYIP" to active.count { (pnlTry(it) ?: 0.0) < 0 }.toString()).forEachIndexed { i, item ->
+            val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f); if (i > 0) setPadding(dp(10), 0, 0, 0) }
+            cell.addView(TextView(this).apply { text = item.first; textSize = 9f; typeface = Typeface.DEFAULT_BOLD; setTextColor(0xFF91A4BC.toInt()) })
+            cell.addView(TextView(this).apply { text = item.second; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text)); setPadding(0, dp(2), 0, 0) })
+            metrics.addView(cell)
+        }
+        heroBody.addView(metrics); hero.addView(heroBody); container.addView(hero)
 
-        val dailyHistory = currentSnapshots.sortedBy { it.snapshotDate }.takeLast(31)
-        if (dailyHistory.size >= 2) {
-            val dailyLabels = dailyHistory.map { SimpleDateFormat("dd.MM", Locale("tr", "TR")).format(Date(it.snapshotDate)) }
-            addPortfolioChart(container, "Portföy değer geçmişi", "Günlük toplam piyasa değeri • TRY bazında",
-                com.portfolio.app.ui.chart.PortfolioChartView.Type.AREA,
-                dailyHistory.map { it.marketValue }, dailyLabels, 230, suffix = " ₺")
-            val dailyPct = dailyHistory.zipWithNext().map { (a, b) ->
-                if (a.marketValue > 0.0) (b.marketValue / a.marketValue - 1.0) * 100.0 else 0.0
+        // 1. Portfolio performance and risk
+        val history = currentSnapshots.sortedBy { it.snapshotDate }.takeLast(90)
+        val historyLabels = history.map { dayLabel(it.snapshotDate) }
+        val performance = addAnalyticsSection(container, "01 • Portföy performansı", "Değer gelişimi, dönemsel getiri ve risk ölçümleri", R.color.portfolio_green)
+        if (history.size >= 2) {
+            addAnalyticsChart(performance, "Portföy değer geçmişi", "Son " + history.size + " kayıt • TRY", com.portfolio.app.ui.chart.PortfolioChartView.Type.AREA, history.map { it.marketValue }, historyLabels, 225, suffix = " ₺")
+            val dailyPct = history.zipWithNext().map { (a, b) -> if (a.marketValue > 0) (b.marketValue / a.marketValue - 1) * 100 else 0.0 }
+            addAnalyticsChart(performance, "Günlük portföy getirisi", "Bir önceki kayda göre yüzde değişim", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, dailyPct, history.drop(1).map { dayLabel(it.snapshotDate) }, 185, suffix = "%")
+            val indexed = history.map { if (history.first().marketValue > 0) it.marketValue / history.first().marketValue * 100 else 100.0 }
+            addAnalyticsChart(performance, "Büyüme endeksi", "İlk kayıt = 100 • zaman içindeki büyüme", com.portfolio.app.ui.chart.PortfolioChartView.Type.LINE, indexed, historyLabels, 185)
+            val drawdown = history.map { row ->
+                val peak = history.takeWhile { it.snapshotDate <= row.snapshotDate }.maxOf { it.marketValue }
+                if (peak > 0) (row.marketValue / peak - 1) * 100 else 0.0
             }
-            addPortfolioChart(container, "Günlük portföy değişimi",
-                "Önceki günlük portföy kaydına göre (%)",
-                com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, dailyPct,
-                dailyHistory.drop(1).map { SimpleDateFormat("dd.MM", Locale("tr", "TR")).format(Date(it.snapshotDate)) },
-                230, suffix = "%")
+            addAnalyticsChart(performance, "Zirveden düşüş (drawdown)", "Önceki en yüksek portföy değerine göre", com.portfolio.app.ui.chart.PortfolioChartView.Type.AREA, drawdown, historyLabels, 180, suffix = "%")
+        } else {
+            performance.addView(TextView(this).apply { text = "Portföy geçmişi için farklı günlerde en az iki snapshot gerekir."; textSize = 12f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted)); setPadding(0, dp(8), 0, dp(10)) })
         }
-
-        val dailyReturns = dailyHistory.zipWithNext().mapNotNull { (a, b) ->
-            if (a.marketValue > 0.0) b.marketValue / a.marketValue - 1.0 else null
-        }.filter { it.isFinite() }
-        val meanReturn = dailyReturns.takeIf { it.size >= 2 }?.average()
-        val variance = if (meanReturn != null) dailyReturns.sumOf { (it - meanReturn) * (it - meanReturn) } / (dailyReturns.size - 1) else 0.0
-        val sharpe = if (meanReturn != null && variance > 0.0) meanReturn / kotlin.math.sqrt(variance) * kotlin.math.sqrt(252.0) else null
-        container.addView(TextView(this).apply {
-            text = "PORTFÖY SHARPE ORANI\n" +
-                (sharpe?.let { String.format(Locale("tr", "TR"), "%.2f", it) } ?: "Yeterli günlük veri yok") +
-                "\nGünlük portföy snapshot'ları • yıllıklandırma 252 gün • risksiz faiz %0 varsayımı"
-            textSize = 14f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text))
-            setPadding(dp(14), dp(16), dp(14), dp(16))
-            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_surface))
+        val returns = history.zipWithNext().mapNotNull { (a, b) -> if (a.marketValue > 0) b.marketValue / a.marketValue - 1 else null }.filter { it.isFinite() }
+        val avg = returns.takeIf { it.size > 1 }?.average()
+        val variance = if (avg != null) returns.sumOf { (it - avg) * (it - avg) } / (returns.size - 1) else 0.0
+        val sharpe = if (avg != null && variance > 0) avg / kotlin.math.sqrt(variance) * kotlin.math.sqrt(252.0) else null
+        performance.addView(TextView(this).apply {
+            text = "RİSK / GETİRİ     SHARPE  " + (sharpe?.let { String.format(Locale("tr", "TR"), "%.2f", it) } ?: "—") +
+                "\nGünlük snapshot verisi • yıllıklandırma 252 gün • risksiz faiz %0 varsayımı"
+            textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text))
+            setPadding(dp(12), dp(14), dp(12), dp(14))
         })
 
+        // 2. Asset allocation
+        val allocation = addAnalyticsSection(container, "02 • Varlık dağılımı", "Birleşik grafikler TRY bazında • USD ve USDT güncel kurla çevrilir", R.color.portfolio_blue)
+        val symbolGroups = active.groupBy { groupName(it) to if (groupName(it) == "Döviz") "USD" else symbol(it) }.mapNotNull { (key, rows) ->
+            val values = rows.mapNotNull { marketTry(it) }; if (values.size == rows.size) key to values.sum() else null
+        }.filter { it.second > 0 }.sortedByDescending { it.second }
+        if (symbolGroups.isNotEmpty()) addAnalyticsChart(allocation, "Sembol + kategori dağılımı", "Aynı sembol ve kategori kayıtları birleştirilir", com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT, symbolGroups.map { it.second }, symbolGroups.map { it.first.second + " • " + it.first.first }, 240, currency(symbolGroups.sumOf { it.second }, "TRY"), " ₺")
+        val categories = active.groupBy { groupName(it) }.mapNotNull { (name, rows) ->
+            val values = rows.mapNotNull { marketTry(it) }; if (values.size == rows.size) name to values.sum() else null
+        }.sortedByDescending { it.second }
+        if (categories.isNotEmpty()) addAnalyticsChart(allocation, "Kategori dağılımı", "Hisse, kripto, döviz ve emtia", com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT, categories.map { it.second }, categories.map { it.first }, 220, suffix = " ₺")
+        val currencies = active.groupBy { if (it.currency.equals("TRY", true)) "TRY" else if (it.currency.equals("USD", true) || it.currency.equals("USDT", true)) "USD / USDT" else it.currency }.mapNotNull { (name, rows) ->
+            val values = rows.mapNotNull { marketTry(it) }; if (values.size == rows.size) name to values.sum() else null
+        }
+        if (currencies.isNotEmpty()) addAnalyticsChart(allocation, "Para birimi dağılımı", "Kur etkisi giderilmiş ortak TRY değeri", com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT, currencies.map { it.second }, currencies.map { it.first }, 205, suffix = " ₺")
+        val equities = active.filter { groupName(it) == "Hisse senedi" }.groupBy { symbol(it) }.mapNotNull { (name, rows) ->
+            val values = rows.mapNotNull { marketTry(it) }; if (values.size == rows.size) name to values.sum() else null
+        }.sortedByDescending { it.second }
+        if (equities.isNotEmpty()) addAnalyticsChart(allocation, "BIST + ABD hisseleri", "Sembol bazında toplam piyasa değeri • TRY", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, equities.map { it.second }, equities.map { it.first }, maxOf(180, equities.size * 34 + 24), suffix = " ₺")
+        val cryptos = active.filter { groupName(it) == "Kripto" }.groupBy { symbol(it) }.mapNotNull { (name, rows) ->
+            val values = rows.mapNotNull { marketTry(it) }; if (values.size == rows.size) name to values.sum() else null
+        }.sortedByDescending { it.second }
+        if (cryptos.isNotEmpty()) addAnalyticsChart(allocation, "Kripto varlıklar", "USDT diğer kripto varlıklarla aynı grupta • TRY", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, cryptos.map { it.second }, cryptos.map { it.first }, maxOf(180, cryptos.size * 34 + 24), suffix = " ₺")
+
+        // 3. Profit and loss
+        val pnlSection = addAnalyticsSection(container, "03 • Kâr / zarar analizi", "Pozisyon performansı, gerçekleşen sonuç ve kazananlar", R.color.portfolio_green)
+        val pnlRows = active.mapNotNull { a ->
+            val open = pnlTry(a) ?: return@mapNotNull null
+            val closed = currentTrades.filter { it.assetId == a.id && it.action == "SELL" }.sumOf { realizedTry(it) }
+            val cost = toTry(a.quantity * a.costPrice, a.currency) ?: 0.0
+            Triple(symbol(a), open + closed, if (cost > 0) (open + closed) / cost * 100 else 0.0)
+        }
+        if (pnlRows.isNotEmpty()) {
+            val byPnl = pnlRows.sortedByDescending { it.second }
+            addAnalyticsChart(pnlSection, "Varlık bazında toplam K/Z", "Gerçekleşmiş + açık pozisyon • TRY", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, byPnl.map { it.second }, byPnl.map { it.first }, maxOf(185, byPnl.size * 33 + 24), suffix = " ₺")
+            val best = pnlRows.sortedByDescending { it.third }.take(10)
+            val worst = pnlRows.sortedBy { it.third }.take(10)
+            addAnalyticsChart(pnlSection, "En iyi 10 performans", "Maliyet bazında getiri yüzdesi", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, best.map { it.third }, best.map { it.first }, maxOf(180, best.size * 32 + 24), suffix = "%")
+            addAnalyticsChart(pnlSection, "En zayıf 10 performans", "Maliyet bazında getiri yüzdesi", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, worst.map { it.third }, worst.map { it.first }, maxOf(180, worst.size * 32 + 24), suffix = "%")
+            addAnalyticsChart(pnlSection, "Getiri kaynakları", "Açık pozisyon, satış ve temettü katkısı", com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT,
+                listOf(kotlin.math.abs(openPnl), kotlin.math.abs(realized), kotlin.math.abs(dividendTotal)), listOf("Açık pozisyon", "Satış", "Temettü"), 205, suffix = " ₺")
+            val months = (0..11).map { offset -> java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 11) } }
+            val monthly = months.map { month ->
+                val sells = currentTrades.filter { t ->
+                    val date = java.util.Calendar.getInstance().apply { timeInMillis = t.executedAt }
+                    t.action == "SELL" && date.get(java.util.Calendar.MONTH) == month.get(java.util.Calendar.MONTH) && date.get(java.util.Calendar.YEAR) == month.get(java.util.Calendar.YEAR)
+                }.sumOf { realizedTry(it) }
+                val divs = currentDividends.filter { d ->
+                    val date = java.util.Calendar.getInstance().apply { timeInMillis = d.paymentDate }
+                    date.get(java.util.Calendar.MONTH) == month.get(java.util.Calendar.MONTH) && date.get(java.util.Calendar.YEAR) == month.get(java.util.Calendar.YEAR)
+                }.sumOf { dividendTry(it) }
+                sells + divs
+            }
+            if (monthly.any { it != 0.0 }) addAnalyticsChart(pnlSection, "Aylık gerçekleşen gelir", "Satış K/Z + net temettü • 12 ay", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthly,
+                months.map { String.format(Locale("tr", "TR"), "%02d/%02d", it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 190, suffix = " ₺")
+        }
+
+        // 4. Dividends
+        val dividendSection = addAnalyticsSection(container, "04 • Temettü analizi", "Net nakit akışı, sembol ve dönem karşılaştırması", R.color.portfolio_orange)
+        val dividendGroups = currentDividends.groupBy { it.ticker.uppercase(Locale.ROOT) }.map { (name, rows) -> name to rows.sumOf { dividendTry(it) } }.sortedByDescending { it.second }
+        if (dividendGroups.isEmpty()) {
+            dividendSection.addView(TextView(this).apply { text = "Henüz temettü kaydı yok."; textSize = 12f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted)); setPadding(0, dp(8), 0, dp(8)) })
+        } else {
+            addAnalyticsChart(dividendSection, "Temettü • sembol bazında", "Stopaj sonrası net toplam • TRY", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, dividendGroups.map { it.second }, dividendGroups.map { it.first }, maxOf(180, dividendGroups.size * 33 + 24), suffix = " ₺")
+            val months = (0..11).map { offset -> java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 11) } }
+            val monthly = months.map { month ->
+                currentDividends.filter { d ->
+                    val date = java.util.Calendar.getInstance().apply { timeInMillis = d.paymentDate }
+                    date.get(java.util.Calendar.MONTH) == month.get(java.util.Calendar.MONTH) && date.get(java.util.Calendar.YEAR) == month.get(java.util.Calendar.YEAR)
+                }.sumOf { dividendTry(it) }
+            }
+            addAnalyticsChart(dividendSection, "Aylık temettü akışı", "Son 12 ay • USD/USDT TRY'ye çevrildi", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthly,
+                months.map { String.format(Locale("tr", "TR"), "%02d/%02d", it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 190, suffix = " ₺")
+            val years = currentDividends.groupBy { java.util.Calendar.getInstance().apply { timeInMillis = it.paymentDate }.get(java.util.Calendar.YEAR) }.toSortedMap()
+            addAnalyticsChart(dividendSection, "Yıllık temettü karşılaştırması", "Yıllık net temettü toplamı", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, years.values.map { rows -> rows.sumOf { dividendTry(it) } }, years.keys.map { it.toString() }, 180, suffix = " ₺")
+        }
+
+        // 5. Technical analysis
+        val technical = addAnalyticsSection(container, "05 • Teknik analiz ve fiyat trendleri", "Cihazda biriken fiyat geçmişi • teknik göstergeler", R.color.portfolio_purple)
+        val assetsWithHistory = active.mapNotNull { a ->
+            val rows = snapshotsByAsset[a.id].orEmpty().sortedBy { it.snapshotDate }.takeLast(90)
+            if (rows.size >= 2) a to rows else null
+        }.sortedByDescending { it.first.quantity * (it.first.lastPrice ?: it.first.costPrice) }.take(5)
+        if (assetsWithHistory.isEmpty()) {
+            technical.addView(TextView(this).apply {
+                text = "Teknik analiz için farklı tarihlerde fiyat kaydı gerekir. RSI 14 ve MACD için daha uzun geçmiş gerekir."
+                textSize = 12f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted)); setPadding(0, dp(8), 0, dp(8))
+            })
+        } else assetsWithHistory.forEach { pair ->
+            val asset = pair.first; val rows = pair.second
+            val prices = rows.map { it.price }; val labels = rows.map { dayLabel(it.snapshotDate) }
+            addAnalyticsChart(technical, symbol(asset) + " • fiyat trendi", "Son " + rows.size + " kayıt • " + asset.currency,
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.AREA, prices, labels, 185, suffix = if (asset.currency == "TRY") " ₺" else " $")
+            addAnalyticsChart(technical, symbol(asset) + " • EMA 20", "20 dönem üssel hareketli ortalama",
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.LINE, ema(prices, 20), labels, 165, suffix = if (asset.currency == "TRY") " ₺" else " $")
+            val rsiValues = rsi(prices)
+            if (rsiValues.size >= 2) addAnalyticsChart(technical, symbol(asset) + " • RSI 14", "30 altı aşırı satım • 70 üstü aşırı alım",
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.LINE, rsiValues, labels.takeLast(rsiValues.size), 160)
+            if (prices.size >= 26) {
+                val macd = ema(prices, 12).zip(ema(prices, 26)).map { it.first - it.second }
+                addAnalyticsChart(technical, symbol(asset) + " • MACD", "EMA 12 − EMA 26 momentum göstergesi",
+                    com.portfolio.app.ui.chart.PortfolioChartView.Type.LINE, macd, labels, 160)
+            }
+        }
         container.addView(TextView(this).apply {
-            text = "Fiyat geçmişi 4.0 sürümünden itibaren cihazda biriktirilir; geçmişe dönük veri üretilmez. İlk fiyat karşılaştırması için en az iki farklı gün kaydı gerekir."
-            textSize = 12f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
-            setPadding(0, dp(16), 0, dp(24))
+            text = "Not: Birleşik grafiklerde USD ve USDT güncel USD/TRY ile TRY'ye çevrilir. Teknik göstergeler yalnızca cihazda kayıtlı fiyat geçmişinden hesaplanır; geçmiş veri tahmin edilmez."
+            textSize = 11f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+            setPadding(dp(4), dp(14), dp(4), dp(24))
         })
     }
 
