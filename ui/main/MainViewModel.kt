@@ -66,6 +66,7 @@ class MainViewModel(application:Application):AndroidViewModel(application){
   viewModelScope.launch{
    val quoteSemaphore = Semaphore(permits = 4)
    while(isActive){
+    syncRates()
     val latestAssets=runCatching { database.assetDao().getAssetsOnce() }.getOrDefault(emptyList())
     latestAssets.filterNot { it.priceSource.equals("MANUAL", true) }.map { asset ->
      async {
@@ -82,7 +83,6 @@ class MainViewModel(application:Application):AndroidViewModel(application){
     runCatching { _priceSnapshots.value = database.assetPriceSnapshotDao().getAll() }
     _dailyPnlTry.value=runCatching{repository.dailyProfitLoss("TRY")}.getOrNull()
     _dailyPnlUsd.value=runCatching{repository.dailyProfitLoss("USD")}.getOrNull()
-    syncRates()
     delay(60_000L)
    }
   }
