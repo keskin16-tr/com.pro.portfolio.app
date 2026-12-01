@@ -474,7 +474,7 @@ class MainActivity : AppCompatActivity() {
         val displayCurrency = selectedSummaryCurrency
         val usdTry = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
         val hasTry = currentAssets.any { it.currency.equals("TRY", true) } || currentTrades.any { it.currency.equals("TRY", true) } || currentDividends.any { it.currency.equals("TRY", true) }
-        val hasUsd = currentAssets.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) } || currentTrades.any { it.currency.equals("USD", true) } || currentDividends.any { it.currency.equals("USD", true) }
+        val hasUsd = currentAssets.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) } || currentTrades.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) } || currentDividends.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) }
         fun convert(amount: Double, source: String): Double? {
             if (source.equals(displayCurrency, true)) return amount
             val rate = usdTry?.takeIf { it > 0.0 } ?: return null
@@ -986,7 +986,7 @@ class MainActivity : AppCompatActivity() {
                 currency(convertedAssets.sumOf { (asset, fx) -> asset.quantity * (asset.lastPrice ?: asset.costPrice) * fx }, "TRY"))
             addPortfolioChart(container, "Varlık bazında kâr / zarar", "Tüm desteklenen para birimleri TRY karşılığı",
                 com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
-                convertedAssets.map { (asset, fx) -> (asset.lastPrice ?: asset.costPrice - asset.costPrice) * asset.quantity * fx },
+                convertedAssets.map { (asset, fx) -> ((asset.lastPrice ?: asset.costPrice) - asset.costPrice) * asset.quantity * fx },
                 convertedAssets.map { it.first.ticker }, maxOf(160, convertedAssets.size * 36 + 20), suffix = " ₺")
         }
         listOf("TRY", "USD").forEach { code ->
