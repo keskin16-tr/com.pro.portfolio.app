@@ -50,6 +50,7 @@ class MainViewModel(application:Application):AndroidViewModel(application){
   } catch (_: Exception) {
    // Keep the last successful cached rates visible while offline/provider is unavailable.
   } finally {
+   lastRatesSyncAt = System.currentTimeMillis()
    _ratesSyncing.value = false
   }
  }
@@ -84,8 +85,6 @@ class MainViewModel(application:Application):AndroidViewModel(application){
         runCatching { repository.updatePrice(asset.id, quote.price, quote.updatedAt) }
         pricesChanged = true
        }
-      } else if (asset.priceSource == "MANUAL" && asset.lastPrice != null) {
-       runCatching { repository.recordCurrentPriceSnapshot(asset.id) }
       }
      }
     }
