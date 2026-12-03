@@ -19,12 +19,15 @@
         <item>Tether (USDT)</item>
         <item>Euro (EUR)</item>
         <item>İngiliz Sterlini (GBP)</item>
+        <item>Japon Yeni (JPY)</item>
+        <item>Rus Rublesi (RUB)</item>
     </string-array>
     <string-array name="price_source_labels">
         <item>Otomatik (kategoriye göre)</item>
         <item>Yahoo Finance</item>
         <item>CoinGecko</item>
         <item>Frankfurter (Döviz)</item>
+        <item>Binance Spot</item>
         <item>Elle giriş</item>
     </string-array>
     <string-array name="broker_names">
