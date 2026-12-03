@@ -599,7 +599,7 @@ class MainActivity : AppCompatActivity() {
         val capital = sumConverted(capitalRows)
         val percent = if (pnl != null && capital != null && capital > 0.0) pnl / capital * 100.0 else null
 
-        binding.btnCurrencyToggle.text = if (displayCurrency == "TRY") "₺" else "$"
+        binding.btnCurrencyToggle.text = if (displayCurrency == "TRY") "₺" else "\$"
         binding.btnCurrencyToggle.contentDescription = if (displayCurrency == "TRY") "Dolar görünümüne geç" else "Türk lirası görünümüne geç"
         binding.tvTotalValue.text = marketValue?.let { currency(it, displayCurrency) } ?: "Gerekli döviz kuru bekleniyor"
         binding.tvTotalProfitLoss.text = pnl?.let { currency(it, displayCurrency) } ?: "Gerekli döviz kuru bekleniyor"
@@ -660,17 +660,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateDashboardAllocationChart() {
-        val rate = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
         val active = currentAssets.filter { it.quantity > 0.0 }
         val converted = active.map { asset ->
             val native = asset.quantity * (asset.lastPrice ?: asset.costPrice)
-            when {
-                (asset.currency.equals(selectedSummaryCurrency, true) || (selectedSummaryCurrency == "USD" && asset.currency.equals("USDT", true))) -> native
-                rate == null || rate <= 0.0 -> null
-                (asset.currency == "USD" || asset.currency == "USDT") && selectedSummaryCurrency == "TRY" -> native * rate
-                asset.currency == "TRY" && selectedSummaryCurrency == "USD" -> native / rate
-                else -> null
-            }
+            convertCurrency(native, asset.currency, selectedSummaryCurrency)
         }
         val complete = converted.none { it == null }
         val values = if (complete) converted.filterNotNull() else emptyList()
@@ -687,25 +680,17 @@ class MainActivity : AppCompatActivity() {
         val container = dashboardChartsContainer ?: return
         container.removeAllViews()
         if (currentAssets.isEmpty()) return
-        val rate = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
-        val needsFx = currentAssets.any { !it.currency.equals(selectedSummaryCurrency, true) } ||
-            currentTrades.any { !it.currency.equals(selectedSummaryCurrency, true) } ||
-            currentDividends.any { !it.currency.equals(selectedSummaryCurrency, true) }
-        if (needsFx && (rate == null || rate <= 0.0)) {
+        val requiredCurrencies = currentAssets.map { it.currency } + currentTrades.map { it.currency } + currentDividends.map { it.currency }
+        val missingFx = requiredCurrencies.distinct().filter { convertCurrency(1.0, it, selectedSummaryCurrency) == null }
+        if (missingFx.isNotEmpty()) {
             container.addView(TextView(this).apply {
-                text = "USD/TRY kuru bekleniyor. Farklı para birimlerindeki veriler eksik toplam göstermemek için grafiklere dahil edilmedi."
+                text = "Dönüşüm kuru bulunamadı: " + missingFx.joinToString(", ") + ". Eksik toplam göstermemek için bu grafikler bekletildi."
                 textSize = 12f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
                 setPadding(0, dp(12), 0, dp(12))
             })
             return
         }
-        fun convert(value: Double, code: String): Double? {
-            val normalized = if (code.equals("USDT", true)) "USD" else code.uppercase(Locale.ROOT)
-            if (normalized.equals(selectedSummaryCurrency, true)) return value
-            if (rate == null || rate <= 0.0) return null
-            return if (normalized == "USD" && selectedSummaryCurrency == "TRY") value * rate
-                else if (normalized == "TRY" && selectedSummaryCurrency == "USD") value / rate else null
-        }
+        fun convert(value: Double, code: String): Double? = convertCurrency(value, code, selectedSummaryCurrency)
         val categories = currentAssets.groupBy { categoryLabel(it.category) }.mapNotNull { (name, rows) ->
             val value = rows.sumOf { asset ->
                 convert(asset.quantity * (asset.lastPrice ?: asset.costPrice), asset.currency) ?: 0.0
