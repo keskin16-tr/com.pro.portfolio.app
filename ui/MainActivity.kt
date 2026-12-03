@@ -438,6 +438,33 @@ class MainActivity : AppCompatActivity() {
                 content.addView(actionButton("Varlık ekle", R.color.portfolio_green) { showAddAssetDialog() })
             }
             if (id == NAV_RATES) {
+                content.addView(TextView(this).apply {
+                    text = "COINGECKO API (İSTEĞE BAĞLI)"
+                    textSize = 11f; typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_green))
+                    setPadding(0, dp(10), 0, dp(5))
+                })
+                val coinGeckoKeyInput = android.widget.EditText(this).apply {
+                    hint = "CoinGecko Demo API anahtarı"
+                    setSingleLine(true)
+                    inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    setText(getSharedPreferences("market_data_settings", MODE_PRIVATE).getString("coingecko_demo_api_key", "").orEmpty())
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text))
+                    setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                }
+                content.addView(coinGeckoKeyInput)
+                content.addView(actionButton("CoinGecko anahtarını kaydet", R.color.portfolio_blue) {
+                    val key = coinGeckoKeyInput.text?.toString()?.trim().orEmpty()
+                    getSharedPreferences("market_data_settings", MODE_PRIVATE).edit()
+                        .putString("coingecko_demo_api_key", key).apply()
+                    Toast.makeText(this, if (key.isBlank()) "CoinGecko anahtarı temizlendi; Binance yedeği kullanılabilir." else "CoinGecko anahtarı cihaza kaydedildi. Şimdi fiyatları yenileyin.", Toast.LENGTH_LONG).show()
+                })
+                content.addView(TextView(this).apply {
+                    text = "Anahtar yalnızca bu cihazdaki uygulama ayarlarında saklanır; GitHub deposuna eklenmez. Boş bırakılırsa CoinGecko herkese açık erişimi ve Binance yedeği kullanılır."
+                    textSize = 11f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                    setPadding(0, dp(5), 0, dp(10))
+                })
                 content.addView(actionButton("Kurları yenile", R.color.portfolio_green) { viewModel.refreshRates() })
                 content.addView(actionButton("Varlık fiyatlarını şimdi güncelle", R.color.portfolio_blue) { viewModel.refreshPrices() })
                 priceSyncStatusView = TextView(this).apply {
