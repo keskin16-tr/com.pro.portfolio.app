@@ -96,7 +96,7 @@ class MainViewModel(application:Application):AndroidViewModel(application){
    }
   }
  }
- private suspend fun syncAssetPrices(assets: List<AssetEntity> = runCatching { database.assetDao().getAssetsOnce() }.getOrDefault(emptyList())): Boolean {
+ private suspend fun syncAssetPrices(assets: List<AssetEntity>): Boolean {
   if (!priceSyncMutex.tryLock()) return false
   try {
   val automatic = assets.filter { !it.priceSource.equals("MANUAL", true) }
@@ -137,7 +137,8 @@ class MainViewModel(application:Application):AndroidViewModel(application){
  }
  fun refreshRates() { viewModelScope.launch { syncRates(force = true) } }
  fun refreshPrices() { viewModelScope.launch {
-  val changed = syncAssetPrices()
+  val assets = runCatching { database.assetDao().getAssetsOnce() }.getOrDefault(emptyList())
+  val changed = syncAssetPrices(assets)
   if (changed) runCatching { _priceSnapshots.value = database.assetPriceSnapshotDao().getAll() }
  } }
  fun addAsset(name:String,ticker:String,quantity:Double,costPrice:Double,category:String,broker:String,currency:String,priceSource:String,manualPrice:Double?,fee:Double=0.0,note:String="Alış işlemi"){viewModelScope.launch{runCatching{repository.recordBuy(name,ticker,quantity,costPrice,category=category,currency=currency,broker=broker,priceSource=priceSource,manualPrice=manualPrice,fee=fee,note=note)}}}
