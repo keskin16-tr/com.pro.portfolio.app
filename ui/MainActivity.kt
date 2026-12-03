@@ -1012,9 +1012,15 @@ class MainActivity : AppCompatActivity() {
         val chart = com.portfolio.app.ui.chart.PortfolioChartView(this).apply {
             this.type = type; this.values = values; this.labels = labels
             centerValue = center; this.suffix = suffix
-            val chartHeight = if (type == com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT) {
-                maxOf(height, labels.size.coerceAtMost(8) * 30 + 28)
-            } else height
+            val chartHeight = when (type) {
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT ->
+                    maxOf(height, labels.size.coerceAtMost(8) * 30 + 28)
+                // Horizontal bars use 36dp per row; reserve enough room for the final
+                // label and value instead of clipping the lower rows.
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR ->
+                    maxOf(height, labels.size * 36 + 18)
+                else -> height
+            }
             layoutParams = LinearLayout.LayoutParams(-1, dp(chartHeight))
         }
         container.addView(chart)
@@ -1359,6 +1365,52 @@ class MainActivity : AppCompatActivity() {
                 months.map { String.format(Locale("tr", "TR"), "%02d/%02d", it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 190, suffix = " ₺")
             val years = currentDividends.groupBy { java.util.Calendar.getInstance().apply { timeInMillis = it.paymentDate }.get(java.util.Calendar.YEAR) }.toSortedMap()
             addAnalyticsChart(dividendSection, "Yıllık temettü karşılaştırması", "Yıllık net temettü toplamı", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, years.values.map { rows -> rows.sumOf { dividendTry(it) } }, years.keys.map { it.toString() }, 180, suffix = " ₺")
+        }
+
+        // Dividend yield is calculated as trailing-12-month net dividends / current
+        // market value. Categories without a dividend record remain visible at 0%.
+        val trailingStart = System.currentTimeMillis() - 365L * 24L * 60L * 60L * 1000L
+        val dividendsByAsset12m = currentDividends
+            .filter { it.paymentDate in trailingStart..System.currentTimeMillis() }
+            .groupBy { it.assetId }
+            .mapValues { (_, rows) -> rows.sumOf { dividendTry(it) } }
+        val categoryYieldRows = active.groupBy { groupName(it) }.mapNotNull { (name, rows) ->
+            val marketValue = rows.sumOf { marketTry(it) ?: 0.0 }
+            if (marketValue <= 0.0) null else {
+                val netDividend = rows.sumOf { dividendsByAsset12m[it.id] ?: 0.0 }
+                Triple(name, netDividend, netDividend / marketValue * 100.0)
+            }
+        }.sortedByDescending { it.third }
+        if (categoryYieldRows.isNotEmpty()) {
+            addAnalyticsChart(
+                dividendSection, "Kategori bazında temettü verimi",
+                "Son 12 ay net temettü / güncel kategori piyasa değeri • ağırlıklı verim",
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
+                categoryYieldRows.map { it.third }, categoryYieldRows.map { it.first },
+                maxOf(185, categoryYieldRows.size * 36 + 18), suffix = "%"
+            )
+            addAnalyticsChart(
+                dividendSection, "Kategori bazında net temettü",
+                "Son 12 ay • stopaj sonrası, TRY karşılığı",
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
+                categoryYieldRows.map { it.second }, categoryYieldRows.map { it.first },
+                maxOf(185, categoryYieldRows.size * 36 + 18), suffix = " ₺"
+            )
+        }
+        val assetYieldRows = active.mapNotNull { asset ->
+            val marketValue = marketTry(asset) ?: return@mapNotNull null
+            if (marketValue <= 0.0) return@mapNotNull null
+            val netDividend = dividendsByAsset12m[asset.id] ?: 0.0
+            Triple(symbol(asset), netDividend, netDividend / marketValue * 100.0)
+        }.filter { it.second > 0.0 }.sortedByDescending { it.third }.take(10)
+        if (assetYieldRows.isNotEmpty()) {
+            addAnalyticsChart(
+                dividendSection, "En yüksek temettü verimine sahip 10 varlık",
+                "Son 12 ay net temettü / güncel piyasa değeri",
+                com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
+                assetYieldRows.map { it.third }, assetYieldRows.map { it.first },
+                maxOf(185, assetYieldRows.size * 36 + 18), suffix = "%"
+            )
         }
 
         // 5. Technical analysis
