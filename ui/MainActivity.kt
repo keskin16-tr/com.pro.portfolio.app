@@ -467,12 +467,13 @@ class MainActivity : AppCompatActivity() {
                 })
                 content.addView(actionButton("Kurları yenile", R.color.portfolio_green) { viewModel.refreshRates() })
                 content.addView(actionButton("Varlık fiyatlarını şimdi güncelle", R.color.portfolio_blue) { viewModel.refreshPrices() })
-                priceSyncStatusView = TextView(this).apply {
+                val syncStatusView = TextView(this).apply {
                     textSize = 12f
                     setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
                     setPadding(0, dp(10), 0, dp(12))
                 }
-                content.addView(priceSyncStatusView)
+                priceSyncStatusView = syncStatusView
+                content.addView(syncStatusView)
                 val rates = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 content.addView(rates)
                 ratesContainer = rates
