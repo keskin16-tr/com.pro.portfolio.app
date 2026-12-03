@@ -24,6 +24,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+data class PriceSyncStatus(
+ val totalAutomatic: Int = 0,
+ val received: Int = 0,
+ val updated: Int = 0,
+ val failed: Int = 0,
+ val sources: String = "",
+ val lastUpdatedAt: Long = 0L,
+ val message: String = "Fiyat güncellemesi bekleniyor"
+)
+
 class MainViewModel(application:Application):AndroidViewModel(application){
  private val database=AppDatabase.getDatabase(application)
  private val repository=PortfolioRepository(database)
@@ -54,6 +64,8 @@ class MainViewModel(application:Application):AndroidViewModel(application){
    _ratesSyncing.value = false
   }
  }
+ private val _priceSyncStatus = kotlinx.coroutines.flow.MutableStateFlow(PriceSyncStatus())
+ val priceSyncStatus: StateFlow<PriceSyncStatus> = _priceSyncStatus
  private val _priceSnapshots=kotlinx.coroutines.flow.MutableStateFlow<List<AssetPriceSnapshotEntity>>(emptyList())
  val priceSnapshots:StateFlow<List<AssetPriceSnapshotEntity>> = _priceSnapshots
  private val _dailyPnlTry=kotlinx.coroutines.flow.MutableStateFlow<Double?>(null)
@@ -70,24 +82,7 @@ class MainViewModel(application:Application):AndroidViewModel(application){
   viewModelScope.launch {
    while (isActive) {
     val latestAssets = runCatching { database.assetDao().getAssetsOnce() }.getOrDefault(emptyList())
-    var pricesChanged = false
-    latestAssets.chunked(4).forEach { batch ->
-     val quotes = batch.map { asset ->
-      async(Dispatchers.IO) { asset to runCatching { marketData.fetchQuote(asset) }.getOrNull() }
-     }.awaitAll()
-     quotes.forEach { (asset, quote) ->
-      if (quote != null) {
-       val previous = asset.lastPrice
-       val threshold = maxOf(1e-8, kotlin.math.abs(previous ?: 0.0) * 1e-7)
-       val changed = previous == null || kotlin.math.abs(quote.price - previous) > threshold
-       val stale = System.currentTimeMillis() - (asset.priceUpdatedAt ?: 0L) > 5 * 60_000L
-       if (changed || stale) {
-        runCatching { repository.updatePrice(asset.id, quote.price, quote.updatedAt) }
-        pricesChanged = true
-       }
-      }
-     }
-    }
+    val pricesChanged = syncAssetPrices(latestAssets)
     syncRates()
     val usdTry = _rates.value.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
     runCatching { repository.recordDailySnapshot(usdTry) }
@@ -100,7 +95,45 @@ class MainViewModel(application:Application):AndroidViewModel(application){
    }
   }
  }
+ private suspend fun syncAssetPrices(assets: List<AssetEntity> = runCatching { database.assetDao().getAssetsOnce() }.getOrDefault(emptyList())): Boolean {
+  val automatic = assets.filter { !it.priceSource.equals("MANUAL", true) }
+  if (automatic.isEmpty()) {
+   _priceSyncStatus.value = PriceSyncStatus(message = "Otomatik fiyat kaynağı seçilmiş varlık yok", lastUpdatedAt = System.currentTimeMillis())
+   return false
+  }
+  val quotes = runCatching { marketData.fetchQuotes(automatic) }.getOrElse { emptyMap() }
+  var updated = 0
+  var changedAny = false
+  assets.forEach { asset ->
+   val quote = quotes[asset.id] ?: return@forEach
+   if (!quote.price.isFinite() || quote.price <= 0.0 || !quote.currency.equals(asset.currency, true)) return@forEach
+   val previous = asset.lastPrice
+   val threshold = maxOf(1e-8, kotlin.math.abs(previous ?: 0.0) * 1e-7)
+   val changed = previous == null || kotlin.math.abs(quote.price - previous) > threshold
+   val stale = System.currentTimeMillis() - (asset.priceUpdatedAt ?: 0L) > 5 * 60_000L
+   if (changed || stale) {
+    val saved = runCatching { repository.updatePrice(asset.id, quote.price, quote.updatedAt) }.isSuccess
+    if (saved) { updated++; changedAny = true }
+   } else {
+    updated++
+   }
+  }
+  val received = quotes.size.coerceAtMost(automatic.size)
+  val sources = quotes.values.groupingBy { it.source }.eachCount()
+    .entries.joinToString(" • ") { "${it.key}: ${it.value}" }
+  val failed = (automatic.size - received).coerceAtLeast(0)
+  _priceSyncStatus.value = PriceSyncStatus(
+   totalAutomatic = automatic.size, received = received, updated = updated, failed = failed,
+   sources = sources, lastUpdatedAt = System.currentTimeMillis(),
+   message = if (failed == 0) "Tüm otomatik fiyatlar alındı" else "$failed varlığın fiyatı alınamadı; önceki fiyat korundu"
+  )
+  return changedAny
+ }
  fun refreshRates() { viewModelScope.launch { syncRates(force = true) } }
+ fun refreshPrices() { viewModelScope.launch {
+  val changed = syncAssetPrices()
+  if (changed) runCatching { _priceSnapshots.value = database.assetPriceSnapshotDao().getAll() }
+ } }
  fun addAsset(name:String,ticker:String,quantity:Double,costPrice:Double,category:String,broker:String,currency:String,priceSource:String,manualPrice:Double?,fee:Double=0.0,note:String="Alış işlemi"){viewModelScope.launch{runCatching{repository.recordBuy(name,ticker,quantity,costPrice,category=category,currency=currency,broker=broker,priceSource=priceSource,manualPrice=manualPrice,fee=fee,note=note)}}}
  fun buyAsset(asset:AssetEntity,quantity:Double,unitPrice:Double,fee:Double,note:String,onResult:(Result<Unit>)->Unit){
   viewModelScope.launch{
