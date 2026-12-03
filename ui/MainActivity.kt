@@ -417,7 +417,7 @@ class MainActivity : AppCompatActivity() {
                 content.addView(TextView(this).apply { text = "PİYASALAR"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_green)); setPadding(0, dp(12), 0, dp(8)) })
                 content.addView(actionButton("Borsa • BIST ve Amerikan hisseleri", R.color.portfolio_blue) { showPage(NAV_BIST) })
                 content.addView(actionButton("Kripto varlıklar", R.color.portfolio_purple) { showPage(NAV_CRYPTO) })
-                content.addView(actionButton("Güncel kurlar • Dolar, Euro, Altın, Gümüş", R.color.portfolio_green) { showPage(NAV_RATES) })
+                content.addView(actionButton("Güncel kurlar • Döviz, Altın, Gümüş", R.color.portfolio_green) { showPage(NAV_RATES) })
                 content.addView(TextView(this).apply { text = "PORTFÖY ARAÇLARI"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_green)); setPadding(0, dp(12), 0, dp(8)) })
                 content.addView(actionButton("Kategori dağılımı", R.color.portfolio_blue) { showPage(NAV_CATEGORIES) })
                 content.addView(actionButton("Mevcut varlıkları sınıflandır", R.color.portfolio_orange) { showClassificationDialog() })
@@ -941,7 +941,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (currentRates.isEmpty()) {
             container.addView(TextView(this).apply {
-                text = "Piyasa verileri yükleniyor. Yahoo Finance üzerinden USD/TRY, EUR/TRY, altın ve gümüş vadeli işlem fiyatları sorgulanıyor."
+                text = "Piyasa verileri yükleniyor. Yahoo Finance üzerinden USD, EUR, JPY, RUB, GBP kurları ve altın/gümüş fiyatları sorgulanıyor; JPY/RUB/GBP için ExchangeRate-API günlük referans yedeği de kullanılabilir."
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
                 setPadding(0, dp(16), 0, dp(16))
             })
