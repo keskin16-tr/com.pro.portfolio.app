@@ -1956,9 +1956,9 @@ class MainActivity : AppCompatActivity() {
             setSelection(currencyCodes.indexOf(asset.currency.uppercase()).coerceAtLeast(0))
             isEnabled = currentTrades.none { it.assetId == asset.id }
         }
-        val sourceCodes = listOf("AUTO", "YAHOO_FINANCE", "COINGECKO", "FRANKFURTER", "MANUAL")
+        val sourceCodes = listOf("AUTO", "YAHOO_FINANCE", "COINGECKO", "FRANKFURTER", "BINANCE", "MANUAL")
         val sourceSpinner = android.widget.Spinner(this).apply {
-            adapter = android.widget.ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Otomatik", "Yahoo Finance", "CoinGecko", "Frankfurter", "Elle giriş"))
+            adapter = android.widget.ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Otomatik", "Yahoo Finance", "CoinGecko", "Frankfurter", "Binance Spot", "Elle giriş"))
             setSelection(sourceCodes.indexOf(asset.priceSource).coerceAtLeast(0))
         }
         val manualPrice = field("Güncel fiyat (elle kaynak seçilirse düzenlenir)", (asset.lastPrice ?: asset.costPrice).toString()).apply {
