@@ -1120,21 +1120,7 @@ class MainActivity : AppCompatActivity() {
         val active = currentAssets.filter { it.quantity > 0.0 }
         val snapshotsByAsset = currentPriceSnapshots.groupBy { it.assetId }
         val usdTry = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
-        fun toTry(value: Double, code: String): Double? {
-            val normalized = code.uppercase(Locale.ROOT)
-            if (normalized == "TRY") return value
-            val rateTitle = when (normalized) {
-                "USD", "USDT" -> "Dolar / TL"
-                "EUR" -> "Euro / TL"
-                "JPY" -> "Japon Yeni / TL"
-                "RUB" -> "Rus Rublesi / TL"
-                "GBP" -> "Sterlin / TL"
-                else -> return null
-            }
-            val rate = currentRates.firstOrNull { it.title.equals(rateTitle, true) }?.value
-                ?: if (normalized == "USD" || normalized == "USDT") usdTry else null
-            return rate?.takeIf { it.isFinite() && it > 0.0 }?.let { value * it }
-        }
+        fun toTry(value: Double, code: String): Double? = convertCurrency(value, code, "TRY")
         fun symbol(a: AssetEntity) = a.ticker.trim().ifBlank { a.name.trim() }.uppercase(Locale.ROOT)
         fun groupName(a: AssetEntity): String {
             val c = a.category.trim().uppercase(Locale.ROOT)
