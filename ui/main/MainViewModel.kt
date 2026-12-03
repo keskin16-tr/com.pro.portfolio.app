@@ -123,10 +123,11 @@ class MainViewModel(application:Application):AndroidViewModel(application){
   val sources = quotes.values.groupingBy { it.source }.eachCount()
     .entries.joinToString(" • ") { "${it.key}: ${it.value}" }
   val failed = (automatic.size - received).coerceAtLeast(0)
+  val failedSymbols = automatic.filter { it.id !in quotes.keys }.take(6).joinToString(", ") { it.ticker }
   _priceSyncStatus.value = PriceSyncStatus(
    totalAutomatic = automatic.size, received = received, updated = updated, failed = failed,
    sources = sources, lastUpdatedAt = System.currentTimeMillis(),
-   message = if (failed == 0) "Tüm otomatik fiyatlar alındı" else "$failed varlığın fiyatı alınamadı; önceki fiyat korundu"
+   message = if (failed == 0) "Tüm otomatik fiyatlar alındı" else "$failed varlığın fiyatı alınamadı ($failedSymbols); önceki fiyatlar korundu"
   )
   return changedAny
   } finally {
