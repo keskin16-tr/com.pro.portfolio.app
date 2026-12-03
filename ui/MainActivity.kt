@@ -1136,7 +1136,7 @@ class MainActivity : AppCompatActivity() {
             clipToPadding = false
         }
         val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
-        horizontal.addView(body, android.widget.HorizontalScrollView.LayoutParams(-2, -2))
+        horizontal.addView(body, android.widget.FrameLayout.LayoutParams(-2, -2))
         outer.addView(horizontal); card.addView(outer); container.addView(card)
         analyticsSectionCards += title to card
         return body
@@ -1221,7 +1221,7 @@ class MainActivity : AppCompatActivity() {
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val tabsScroll = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            addView(tabs, android.widget.HorizontalScrollView.LayoutParams(-2, -2))
+            addView(tabs, android.widget.FrameLayout.LayoutParams(-2, -2))
         }
         container.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
         val active = currentAssets.filter { it.quantity > 0.0 }
