@@ -552,58 +552,95 @@ class MainActivity : AppCompatActivity() {
         renderAnalytics()
     }
 
+    private fun fxRateToTry(currencyCode: String): Double? {
+        return when (currencyCode.uppercase(Locale.ROOT)) {
+            "TRY" -> 1.0
+            "USD", "USDT" -> currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
+            "EUR" -> currentRates.firstOrNull { it.title.equals("Euro / TL", true) }?.value
+            "JPY" -> currentRates.firstOrNull { it.title.equals("Japon Yeni / TL", true) }?.value
+            "RUB" -> currentRates.firstOrNull { it.title.equals("Rus Rublesi / TL", true) }?.value
+            "GBP" -> currentRates.firstOrNull { it.title.equals("Sterlin / TL", true) }?.value
+            else -> null
+        }?.takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    private fun convertCurrency(amount: Double, source: String, target: String): Double? {
+        val from = if (source.equals("USDT", true)) "USD" else source.uppercase(Locale.ROOT)
+        val to = if (target.equals("USDT", true)) "USD" else target.uppercase(Locale.ROOT)
+        if (from == to) return amount
+        val sourceTry = fxRateToTry(from) ?: return null
+        val targetTry = fxRateToTry(to) ?: return null
+        return amount * sourceTry / targetTry
+    }
+
     private fun updateSummary() {
         val displayCurrency = selectedSummaryCurrency
-        val usdTry = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
-        val hasTry = currentAssets.any { it.currency.equals("TRY", true) } || currentTrades.any { it.currency.equals("TRY", true) } || currentDividends.any { it.currency.equals("TRY", true) }
-        val hasUsd = currentAssets.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) } ||
-            currentTrades.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) } ||
-            currentDividends.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) }
-        fun convert(amount: Double, source: String): Double? {
-            val normalized = if (source.equals("USDT", true)) "USD" else source.uppercase(Locale.ROOT)
-            if (normalized.equals(displayCurrency, true)) return amount
-            val rate = usdTry?.takeIf { it > 0.0 } ?: return null
-            return if (normalized == "TRY" && displayCurrency == "USD") amount / rate
-                else if (normalized == "USD" && displayCurrency == "TRY") amount * rate else null
+        fun sumConverted(rows: List<Pair<Double, String>>): Double? {
+            var total = 0.0
+            rows.forEach { (amount, code) ->
+                val converted = convertCurrency(amount, code, displayCurrency) ?: return null
+                total += converted
+            }
+            return total
         }
-        fun total(calc: (String) -> Double): Double? {
-            val t = if (hasTry) convert(calc("TRY"), "TRY") else 0.0
-            val u = if (hasUsd) convert(calc("USD"), "USD") else 0.0
-            if ((hasTry && t == null) || (hasUsd && u == null)) return null
-            return (t ?: 0.0) + (u ?: 0.0)
-        }
-        fun isCurrency(actual: String, requested: String) =
-            actual.equals(requested, true) || (requested == "USD" && actual.equals("USDT", true))
-        val marketValue = total { code -> currentAssets.filter { isCurrency(it.currency, code) }.sumOf { it.quantity * (it.lastPrice ?: it.costPrice) } }
-        val pnl = total { code ->
-            val unrealized = currentAssets.filter { isCurrency(it.currency, code) }.sumOf { it.quantity * ((it.lastPrice ?: it.costPrice) - it.costPrice) }
-            val realized = currentTrades.filter { it.action == "SELL" && isCurrency(it.currency, code) }.sumOf { it.realizedProfit }
-            val dividends = currentDividends.filter { isCurrency(it.currency, code) }.sumOf { it.netAmount }
-            unrealized + realized + dividends
-        }
-        val capital = total { code ->
-            val opening = currentAssets.filter { isCurrency(it.currency, code) }.sumOf { it.openingQuantity * it.openingCostPrice }
-            val buys = currentTrades.filter { it.action == "BUY" && isCurrency(it.currency, code) }.sumOf { it.quantity * it.unitPrice + it.fee }
-            opening + buys
-        }
+
+        val marketValue = sumConverted(currentAssets.map {
+            it.quantity * (it.lastPrice ?: it.costPrice) to it.currency
+        })
+        val pnlRows = mutableListOf<Pair<Double, String>>()
+        currentAssets.forEach { pnlRows += (it.quantity * ((it.lastPrice ?: it.costPrice) - it.costPrice)) to it.currency }
+        currentTrades.filter { it.action == "SELL" }.forEach { pnlRows += it.realizedProfit to it.currency }
+        currentDividends.forEach { pnlRows += it.netAmount to it.currency }
+        val pnl = sumConverted(pnlRows)
+
+        val capitalRows = mutableListOf<Pair<Double, String>>()
+        currentAssets.forEach { capitalRows += (it.openingQuantity * it.openingCostPrice) to it.currency }
+        currentTrades.filter { it.action == "BUY" }.forEach { capitalRows += (it.quantity * it.unitPrice + it.fee) to it.currency }
+        val capital = sumConverted(capitalRows)
         val percent = if (pnl != null && capital != null && capital > 0.0) pnl / capital * 100.0 else null
-        binding.btnCurrencyToggle.text = if (displayCurrency == "TRY") "₺" else "\$"
+
+        binding.btnCurrencyToggle.text = if (displayCurrency == "TRY") "₺" else "$"
         binding.btnCurrencyToggle.contentDescription = if (displayCurrency == "TRY") "Dolar görünümüne geç" else "Türk lirası görünümüne geç"
-        binding.tvTotalValue.text = marketValue?.let { currency(it, displayCurrency) } ?: "USD/TRY kuru bekleniyor"
-        binding.tvTotalProfitLoss.text = pnl?.let { currency(it, displayCurrency) } ?: "USD/TRY kuru bekleniyor"
+        binding.tvTotalValue.text = marketValue?.let { currency(it, displayCurrency) } ?: "Gerekli döviz kuru bekleniyor"
+        binding.tvTotalProfitLoss.text = pnl?.let { currency(it, displayCurrency) } ?: "Gerekli döviz kuru bekleniyor"
         binding.tvTotalProfitLossPercent.text = percent?.let { String.format(Locale("tr", "TR"), "%+.2f%% toplam getiri", it) } ?: "Getiri yüzdesi hesaplanamıyor"
         binding.tvTotalProfitLoss.setTextColor(ContextCompat.getColor(this, if ((pnl ?: 0.0) < 0.0) R.color.portfolio_orange else R.color.portfolio_green))
         binding.tvTotalProfitLossPercent.setTextColor(ContextCompat.getColor(this, if ((percent ?: 0.0) < 0.0) R.color.portfolio_orange else R.color.portfolio_green))
-        val todayStart = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }.timeInMillis
-        val divTry = currentDividends.filter { it.currency == "TRY" && it.paymentDate >= todayStart }.sumOf { it.netAmount }
-        val divUsd = currentDividends.filter { it.currency == "USD" && it.paymentDate >= todayStart }.sumOf { it.netAmount }
-        val dailyTry = dailyPnlTry?.plus(divTry) ?: divTry.takeIf { it != 0.0 }
-        val dailyUsd = dailyPnlUsd?.plus(divUsd) ?: divUsd.takeIf { it != 0.0 }
-        val daily = if ((hasTry && dailyTry == null) || (hasUsd && dailyUsd == null) || (!hasTry && !hasUsd)) null else {
-            val t = if (hasTry) convert(dailyTry ?: 0.0, "TRY") else 0.0
-            val u = if (hasUsd) convert(dailyUsd ?: 0.0, "USD") else 0.0
-            if ((hasTry && t == null) || (hasUsd && u == null)) null else (t ?: 0.0) + (u ?: 0.0)
+
+        val todayStart = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val active = currentAssets.filter { it.quantity > 0.0 }
+        val priceMoves = active.mapNotNull { asset ->
+            val previous = currentPriceSnapshots.filter { it.assetId == asset.id && it.snapshotDate < todayStart }
+                .maxByOrNull { it.snapshotDate } ?: return@mapNotNull null
+            val price = asset.lastPrice ?: return@mapNotNull null
+            convertCurrency((price - previous.price) * asset.quantity, asset.currency, displayCurrency)
         }
+        val todayDividends = sumConverted(currentDividends.filter { it.paymentDate >= todayStart }
+            .map { it.netAmount to it.currency }) ?: 0.0
+        val dailyFromSnapshots = if (active.isNotEmpty() && priceMoves.size == active.size) priceMoves.sum() else null
+
+        val legacyCurrenciesOnly = active.all {
+            it.currency.equals("TRY", true) || it.currency.equals("USD", true) || it.currency.equals("USDT", true)
+        }
+        val hasTry = active.any { it.currency.equals("TRY", true) }
+        val hasUsd = active.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) }
+        val legacyDaily = if (legacyCurrenciesOnly) {
+            val parts = mutableListOf<Pair<Double, String>>()
+            var complete = true
+            if (hasTry) {
+                val value = dailyPnlTry
+                if (value == null) complete = false else parts += value to "TRY"
+            }
+            if (hasUsd) {
+                val value = dailyPnlUsd
+                if (value == null) complete = false else parts += value to "USD"
+            }
+            if (complete) sumConverted(parts) else null
+        } else null
+        val daily = (dailyFromSnapshots ?: legacyDaily)?.plus(todayDividends)
         binding.tvDailyProfitLoss.text = daily?.let { currency(it, displayCurrency) } ?: "Günlük karşılaştırma verisi birikiyor"
         binding.tvDailyProfitLoss.setTextColor(ContextCompat.getColor(this, if ((daily ?: 0.0) < 0.0) R.color.portfolio_orange else R.color.portfolio_text))
         binding.tvHeaderTitle.contentDescription = "Toplam portföy piyasa değeri: " + binding.tvTotalValue.text + ". Kâr zarar: " + binding.tvTotalProfitLoss.text + ". Getiri: " + binding.tvTotalProfitLossPercent.text
