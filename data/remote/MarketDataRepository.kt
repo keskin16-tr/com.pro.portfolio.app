@@ -1,5 +1,6 @@
 package com.portfolio.app.data.remote
 
+import android.content.Context
 import com.portfolio.app.data.local.AssetEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,7 +13,9 @@ data class PriceQuote(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
-class MarketDataRepository {
+class MarketDataRepository(context: Context) {
+    private val preferences = context.applicationContext.getSharedPreferences("market_data_settings", Context.MODE_PRIVATE)
+    private fun coinGeckoApiKey(): String? = preferences.getString("coingecko_demo_api_key", null)?.trim()?.takeIf { it.isNotEmpty() }
     private data class FxCache(val rates: Map<String, Double>, val expiresAt: Long)
     private val fxCache = mutableMapOf<String, FxCache>()
 
@@ -32,7 +35,7 @@ class MarketDataRepository {
             if (idsByAsset.isNotEmpty()) {
                 val ids = idsByAsset.map { it.second }.distinct().joinToString(",")
                 val response = runCatching {
-                    CoinGeckoApiService.instance.getCryptoPrices(ids, vsCurrency)
+                    CoinGeckoApiService.instance.getCryptoPrices(ids, vsCurrency, coinGeckoApiKey())
                 }.getOrNull().orEmpty()
                 idsByAsset.forEach { (assetId, id) ->
                     val price = response[id]?.get(vsCurrency)
