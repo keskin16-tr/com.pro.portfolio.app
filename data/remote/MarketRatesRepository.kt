@@ -16,55 +16,72 @@ data class MarketRate(
 )
 
 class MarketRatesRepository {
+    private val fxCache = mutableMapOf<String, Pair<Long, Map<String, Double>>>()
+
     suspend fun fetchRates(): List<MarketRate> = withContext(Dispatchers.IO) {
         val service = YahooFinanceApiService.instance
         suspend fun meta(symbol: String) = service.getStockPrice(symbol).chart?.result?.firstOrNull()?.meta
 
-        // Independent Yahoo endpoints are queried concurrently to shorten the refresh cycle.
+        val symbols = listOf("USDTRY=X", "EURTRY=X", "GC=F", "SI=F", "JPYTRY=X", "RUBTRY=X")
         val metadata = coroutineScope {
-            listOf("USDTRY=X", "EURTRY=X", "GC=F", "SI=F").map { symbol ->
-                async { runCatching { meta(symbol) }.getOrNull() }
-            }.awaitAll()
+            symbols.map { symbol -> async { runCatching { meta(symbol) }.getOrNull() } }.awaitAll()
         }
         val usd = metadata[0]
         val eur = metadata[1]
         val gold = metadata[2]
         val silver = metadata[3]
+        val jpy = metadata[4]
+        val rub = metadata[5]
 
-        val fallbackUsd = if (usd?.regularMarketPrice == null)
-            runCatching { FrankfurterApiService.instance.getExchangeRates("USD", "TRY").rates["TRY"] }.getOrNull()
-        else null
-        val fallbackEur = if (eur?.regularMarketPrice == null)
-            runCatching { FrankfurterApiService.instance.getExchangeRates("EUR", "TRY").rates["TRY"] }.getOrNull()
-        else null
+        suspend fun referenceRate(base: String): Double? {
+            val now = System.currentTimeMillis()
+            val cached = fxCache[base]
+            val rates = if (cached != null && now - cached.first < 12 * 60 * 60_000L) cached.second else {
+                val response = runCatching { ExchangeRateApiService.instance.latest(base) }.getOrNull()
+                    ?.takeIf { it.result == "success" && it.base_code.equals(base, true) } ?: return null
+                fxCache[base] = now to response.rates
+                response.rates
+            }
+            return rates["TRY"]?.takeIf { it.isFinite() && it > 0.0 }
+        }
+
+        val fallbackUsd = if (usd?.regularMarketPrice == null) referenceRate("USD") else null
+        val fallbackEur = if (eur?.regularMarketPrice == null) referenceRate("EUR") else null
+        val fallbackJpy = if (jpy?.regularMarketPrice == null) referenceRate("JPY") else null
+        val fallbackRub = if (rub?.regularMarketPrice == null) referenceRate("RUB") else null
 
         val usdNow = usd?.regularMarketPrice ?: fallbackUsd
         val eurNow = eur?.regularMarketPrice ?: fallbackEur
-        val usdPrev = usd?.previousClose
-        val eurPrev = eur?.previousClose
         val goldNow = gold?.regularMarketPrice
-        val goldPrev = gold?.previousClose
         val silverNow = silver?.regularMarketPrice
-        val silverPrev = silver?.previousClose
+        val jpyNow = jpy?.regularMarketPrice ?: fallbackJpy
+        val rubNow = rub?.regularMarketPrice ?: fallbackRub
         val now = System.currentTimeMillis()
         val rows = mutableListOf<MarketRate>()
 
-        if (usdNow != null && usdNow.isFinite() && usdNow > 0.0) {
-            rows += MarketRate("Dolar / TL", usdNow, "TRY", percent(usdNow, usdPrev),
-                if (usd?.regularMarketPrice != null) "Yahoo Finance" else "Frankfurter • günlük referans", now)
+        fun addPair(title: String, value: Double?, previous: Double?, yahoo: Boolean) {
+            if (value != null && value.isFinite() && value > 0.0) {
+                rows += MarketRate(
+                    title, value, "TRY", percent(value, previous),
+                    if (yahoo) "Yahoo Finance • intraday" else "ExchangeRate-API • günlük referans", now
+                )
+            }
         }
-        if (eurNow != null && eurNow.isFinite() && eurNow > 0.0) {
-            rows += MarketRate("Euro / TL", eurNow, "TRY", percent(eurNow, eurPrev),
-                if (eur?.regularMarketPrice != null) "Yahoo Finance" else "Frankfurter • günlük referans", now)
-        }
+        addPair("Dolar / TL", usdNow, usd?.previousClose, usd?.regularMarketPrice != null)
+        addPair("Euro / TL", eurNow, eur?.previousClose, eur?.regularMarketPrice != null)
+        addPair("Japon Yeni / TL", jpyNow, jpy?.previousClose, jpy?.regularMarketPrice != null)
+        addPair("Rus Rublesi / TL", rubNow, rub?.previousClose, rub?.regularMarketPrice != null)
+
         if (usdNow != null && goldNow != null && usdNow > 0.0 && goldNow > 0.0) {
             val gram = goldNow * usdNow / 31.1034768
-            val previous = if (goldPrev != null && usdPrev != null) goldPrev * usdPrev / 31.1034768 else null
+            val previous = if (gold?.previousClose != null && usd?.previousClose != null)
+                gold.previousClose * usd.previousClose / 31.1034768 else null
             rows += MarketRate("Gram Altın", gram, "TRY", percent(gram, previous), "Yahoo Finance • GC=F + USD/TRY", now)
         }
         if (usdNow != null && silverNow != null && usdNow > 0.0 && silverNow > 0.0) {
             val gram = silverNow * usdNow / 31.1034768
-            val previous = if (silverPrev != null && usdPrev != null) silverPrev * usdPrev / 31.1034768 else null
+            val previous = if (silver?.previousClose != null && usd?.previousClose != null)
+                silver.previousClose * usd.previousClose / 31.1034768 else null
             rows += MarketRate("Gram Gümüş", gram, "TRY", percent(gram, previous), "Yahoo Finance • SI=F + USD/TRY", now)
         }
         rows
