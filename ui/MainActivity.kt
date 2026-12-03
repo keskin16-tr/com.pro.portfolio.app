@@ -978,8 +978,16 @@ class MainActivity : AppCompatActivity() {
             card.addView(column); container.addView(card)
         }
         container.addView(TextView(this).apply {
-            text = "Döviz kurlarında Yahoo Finance önceliklidir; JPY ve RUB için ExchangeRate-API günlük referans kuru yedek kaynak olarak kullanılır. Bu kaynak anlık işlem fiyatı değildir. ExchangeRate-API kaynaklı kurlar için Rates By Exchange Rate API atfı gerekir. Gram altın ve gram gümüş, ons vadeli işlem fiyatı × USD/TRY ÷ 31,1034768 formülüyle hesaplanır."
-            textSize = 11f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted)); setPadding(0, dp(10), 0, dp(20))
+            text = "Döviz kurlarında Yahoo Finance önceliklidir; JPY, RUB ve GBP için ExchangeRate-API günlük referans kuru yedek kaynak olarak kullanılır. Bu kaynak anlık işlem fiyatı değildir. Gram altın ve gram gümüş, ons vadeli işlem fiyatı × USD/TRY ÷ 31,1034768 formülüyle hesaplanır."
+            textSize = 11f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted)); setPadding(0, dp(10), 0, dp(4))
+        })
+        container.addView(TextView(this).apply {
+            text = "Rates By Exchange Rate API"
+            textSize = 11f
+            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_blue))
+            setPadding(0, dp(4), 0, dp(18))
+            setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.exchangerate-api.com"))) }
         })
     }
 
