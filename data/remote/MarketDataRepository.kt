@@ -81,8 +81,7 @@ class MarketDataRepository(context: Context) {
         val category = asset.category.trim().uppercase()
         return category in setOf("CRYPTO", "KRIPTO", "KRİPTO") ||
             asset.priceSource.equals("COINGECKO", true) ||
-            asset.priceSource.equals("BINANCE", true) ||
-            coinId(asset) != null
+            asset.priceSource.equals("BINANCE", true)
     }
 
     private suspend fun fetchNonCryptoQuote(asset: AssetEntity): PriceQuote? {
