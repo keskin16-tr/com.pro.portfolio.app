@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.view.MotionEvent
 import android.view.View
 import androidx.core.content.ContextCompat
@@ -116,9 +118,12 @@ class PortfolioChartView(context: Context) : View(context) {
         values.forEachIndexed { i, v -> if (i == 0) path.moveTo(x(i), y(v)) else path.lineTo(x(i), y(v)) }
         if (area && values.size > 1) {
             val fill = Path(path).apply { lineTo(x(values.lastIndex), bottom); lineTo(x(0), bottom); close() }
-            paint.color = colors[0]; paint.alpha = 35; c.drawPath(fill, paint); paint.alpha = 255
+            paint.style = Paint.Style.FILL
+            paint.shader = LinearGradient(left, top, left, bottom, 0x5531D0AA, 0x0031D0AA, Shader.TileMode.CLAMP)
+            c.drawPath(fill, paint)
+            paint.shader = null
         }
-        paint.color = colors[0]; paint.style = Paint.Style.STROKE; paint.strokeWidth = 2.4f * d
+        paint.color = colors[0]; paint.style = Paint.Style.STROKE; paint.strokeWidth = 2.8f * d
         paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
         c.drawPath(path, paint); paint.style = Paint.Style.FILL
         values.forEachIndexed { i, v -> paint.color = colors[0]; c.drawCircle(x(i), y(v), 2.8f * d, paint) }
@@ -153,8 +158,11 @@ class PortfolioChartView(context: Context) : View(context) {
         val zero = y(0.0); val slot = (right - left) / values.size; val bw = min(44f * d, slot * .62f)
         values.forEachIndexed { i, v ->
             val cx = left + slot * (i + .5f); val yy = y(v)
-            paint.color = if (v < 0) 0xFFEF7895.toInt() else color(i)
+            paint.shader = LinearGradient(cx - bw / 2, min(yy, zero), cx + bw / 2, max(yy, zero).coerceAtLeast(min(yy, zero) + 1f),
+                if (v < 0) 0xFFEF7895.toInt() else color(i),
+                if (v < 0) 0xFF9F456A.toInt() else 0xFF244A69.toInt(), Shader.TileMode.CLAMP)
             c.drawRoundRect(RectF(cx - bw / 2, min(yy, zero), cx + bw / 2, max(yy, zero)), 4f * d, 4f * d, paint)
+            paint.shader = null
             text.textAlign = Paint.Align.CENTER
             val every = max(1, ceil(values.size / max(2f, (right - left) / (55f * d))).toInt())
             if (i % every == 0) c.drawText(labels.getOrNull(i).orEmpty().take(7), cx, height - 8f * d, text)
@@ -178,8 +186,12 @@ class PortfolioChartView(context: Context) : View(context) {
             text.textAlign = Paint.Align.RIGHT
             val labelWidth = (left - 12f * d).coerceAtLeast(24f * d)
             c.drawText(ellipsize(labels.getOrNull(i).orEmpty(), labelWidth, text), left - 8f * d, yy + 22f * d, text)
-            val endX = x(v); paint.color = if (v < 0) 0xFFEF7895.toInt() else color(i)
+            val endX = x(v)
+            paint.shader = LinearGradient(min(zero, endX), yy + 8f * d, max(min(zero, endX) + 2f * d, endX), yy + 26f * d,
+                if (v < 0) 0xFFEF7895.toInt() else color(i),
+                if (v < 0) 0xFF9F456A.toInt() else 0xFF244A69.toInt(), Shader.TileMode.CLAMP)
             c.drawRoundRect(RectF(min(zero, endX), yy + 8f * d, max(min(zero, endX) + 2f * d, endX), yy + 26f * d), 3f * d, 3f * d, paint)
+            paint.shader = null
             text.textAlign = Paint.Align.LEFT
             c.drawText(ellipsize(number(v), valueColumn - 8f * d, text), right + 6f * d, yy + 22f * d, text)
             if (i == selected) tooltip(c, labels.getOrNull(i).orEmpty(), number(v))
