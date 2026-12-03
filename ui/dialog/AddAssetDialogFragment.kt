@@ -30,7 +30,7 @@ class AddAssetDialogFragment(private val onSave: (String, String, Double, Double
         binding.spinnerPriceSource.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                binding.tilManualPrice.visibility = if (position == 4) View.VISIBLE else View.GONE
+                binding.tilManualPrice.visibility = if (position == 5) View.VISIBLE else View.GONE
             }
         }
         binding.btnSave.setOnClickListener {
@@ -40,8 +40,8 @@ class AddAssetDialogFragment(private val onSave: (String, String, Double, Double
             val costPrice = parseNumber(binding.etCostPrice.text?.toString().orEmpty())
             val categories = listOf("STOCK", "US_STOCK", "FUND", "CRYPTO", "FX", "GOLD", "COMMODITY", "BOND", "BANK", "CASH", "OTHER")
             val category = categories.getOrElse(binding.spinnerCategory.selectedItemPosition) { "OTHER" }
-            val currency = listOf("TRY", "USD", "USDT", "EUR", "GBP").getOrElse(binding.spinnerCurrency.selectedItemPosition) { "TRY" }
-            val priceSource = listOf("AUTO", "YAHOO_FINANCE", "COINGECKO", "FRANKFURTER", "MANUAL").getOrElse(binding.spinnerPriceSource.selectedItemPosition) { "AUTO" }
+            val currency = listOf("TRY", "USD", "USDT", "EUR", "GBP", "JPY", "RUB").getOrElse(binding.spinnerCurrency.selectedItemPosition) { "TRY" }
+            val priceSource = listOf("AUTO", "YAHOO_FINANCE", "COINGECKO", "FRANKFURTER", "BINANCE", "MANUAL").getOrElse(binding.spinnerPriceSource.selectedItemPosition) { "AUTO" }
             val manualPrice = if (priceSource == "MANUAL") parseNumber(binding.etManualPrice.text?.toString().orEmpty()) else null
             val selectedBroker = binding.spinnerBroker.selectedItem?.toString().orEmpty()
             val broker = if (selectedBroker == "Diğer") binding.etBrokerCustom.text?.toString()?.trim().orEmpty().ifBlank { "Belirtilmedi" } else selectedBroker
