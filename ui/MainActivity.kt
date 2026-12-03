@@ -39,6 +39,7 @@ import com.portfolio.app.data.local.TradeEntity
 import com.portfolio.app.data.local.PortfolioSnapshotEntity
 import com.portfolio.app.data.local.AssetPriceSnapshotEntity
 import com.portfolio.app.data.remote.MarketRate
+import com.portfolio.app.ui.main.PriceSyncStatus
 import com.portfolio.app.databinding.ActivityMainBinding
 import com.portfolio.app.ui.adapter.AssetAdapter
 import com.portfolio.app.ui.dialog.AddAssetDialogFragment
@@ -68,6 +69,8 @@ class MainActivity : AppCompatActivity() {
     private var currentSnapshots: List<PortfolioSnapshotEntity> = emptyList()
     private var currentRates: List<MarketRate> = emptyList()
     private var ratesSyncing: Boolean = false
+    private var currentPriceSyncStatus: PriceSyncStatus = PriceSyncStatus()
+    private var priceSyncStatusView: TextView? = null
     private var currentPriceSnapshots: List<AssetPriceSnapshotEntity> = emptyList()
     private var tradeSearchQuery = ""
     private var tradeActionFilter = "Tümü"
@@ -180,6 +183,14 @@ class MainActivity : AppCompatActivity() {
                 viewModel.ratesSyncing.collect { syncing ->
                     ratesSyncing = syncing
                     renderTopRates()
+                }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.priceSyncStatus.collect { status ->
+                    currentPriceSyncStatus = status
+                    renderMarketRates()
                 }
             }
         }
@@ -428,6 +439,13 @@ class MainActivity : AppCompatActivity() {
             }
             if (id == NAV_RATES) {
                 content.addView(actionButton("Kurları yenile", R.color.portfolio_green) { viewModel.refreshRates() })
+                content.addView(actionButton("Varlık fiyatlarını şimdi güncelle", R.color.portfolio_blue) { viewModel.refreshPrices() })
+                priceSyncStatusView = TextView(this).apply {
+                    textSize = 12f
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                    setPadding(0, dp(10), 0, dp(12))
+                }
+                content.addView(priceSyncStatusView)
                 val rates = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 content.addView(rates)
                 ratesContainer = rates
@@ -864,6 +882,14 @@ class MainActivity : AppCompatActivity() {
     private fun renderMarketRates() {
         val container = ratesContainer ?: return
         container.removeAllViews()
+        val status = currentPriceSyncStatus
+        priceSyncStatusView?.text = buildString {
+            append("FİYAT SAĞLIĞI  •  ")
+            append(status.message)
+            if (status.totalAutomatic > 0) append("\n" + status.received + "/" + status.totalAutomatic + " fiyat alındı • " + status.failed + " başarısız • " + status.updated + " kayıt güncellendi")
+            if (status.sources.isNotBlank()) append("\nKaynaklar: " + status.sources)
+            if (status.lastUpdatedAt > 0L) append("\nSon kontrol: " + SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale("tr", "TR")).format(Date(status.lastUpdatedAt)))
+        }
         if (currentRates.isEmpty()) {
             container.addView(TextView(this).apply {
                 text = "Piyasa verileri yükleniyor. Yahoo Finance üzerinden USD/TRY, EUR/TRY, altın ve gümüş vadeli işlem fiyatları sorgulanıyor."
@@ -902,7 +928,7 @@ class MainActivity : AppCompatActivity() {
             card.addView(column); container.addView(card)
         }
         container.addView(TextView(this).apply {
-            text = "Gram altın ve gram gümüş, ons vadeli işlem fiyatı × USD/TRY ÷ 31,1034768 formülüyle hesaplanır. Veriler Yahoo Finance kaynaklıdır; piyasa/sağlayıcı gecikmeleri olabilir."
+            text = "Döviz kurlarında Yahoo Finance önceliklidir; JPY ve RUB için ExchangeRate-API günlük referans kuru yedek kaynak olarak kullanılır. Bu kaynak anlık işlem fiyatı değildir. ExchangeRate-API kaynaklı kurlar için Rates By Exchange Rate API atfı gerekir. Gram altın ve gram gümüş, ons vadeli işlem fiyatı × USD/TRY ÷ 31,1034768 formülüyle hesaplanır."
             textSize = 11f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted)); setPadding(0, dp(10), 0, dp(20))
         })
     }
@@ -1989,7 +2015,7 @@ class MainActivity : AppCompatActivity() {
             "$normalized " + NumberFormat.getNumberInstance(Locale("tr", "TR")).format(value)
         }
     }
-    private fun sourceLabel(source: String) = when(source.uppercase()) { "YAHOO_FINANCE" -> "Yahoo Finance"; "COINGECKO" -> "CoinGecko"; "FRANKFURTER" -> "Frankfurter"; "MANUAL" -> "Elle giriş"; else -> "Otomatik" }
+    private fun sourceLabel(source: String) = when(source.uppercase()) { "YAHOO_FINANCE" -> "Yahoo Finance"; "COINGECKO" -> "CoinGecko"; "BINANCE" -> "Binance"; "FRANKFURTER" -> "Frankfurter"; "MANUAL" -> "Elle giriş"; else -> "Otomatik" }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     companion object {
