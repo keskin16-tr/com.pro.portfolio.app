@@ -1377,6 +1377,10 @@ class MainActivity : AppCompatActivity() {
         val topHoldings = active.mapNotNull { asset -> marketTry(asset)?.let { symbol(asset) to it } }
             .filter { it.second > 0.0 }.sortedByDescending { it.second }.take(10)
         if (topHoldings.isNotEmpty()) addAnalyticsChart(allocation, "En büyük 10 pozisyon", "Portföy içindeki piyasa değeri • TRY", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, topHoldings.map { it.second }, topHoldings.map { it.first }, maxOf(180, topHoldings.size * 33 + 24), suffix = " ₺")
+        addAnalyticsTable(allocation, "Kategori dağılımı tablosu", listOf("Kategori", "Piyasa değeri", "Pay"), categories.map { row ->
+            listOf(row.first, currency(row.second, "TRY"), String.format(Locale("tr", "TR"), "%.1f%%", if (totalTry > 0) row.second / totalTry * 100 else 0.0))
+        })
+        addAnalyticsTable(allocation, "En büyük pozisyonlar", listOf("Sembol", "Değer"), topHoldings.map { listOf(it.first, currency(it.second, "TRY")) })
 
 
         // 3. Profit and loss
@@ -1394,6 +1398,9 @@ class MainActivity : AppCompatActivity() {
             val worst = pnlRows.sortedBy { it.third }.take(10)
             addAnalyticsChart(pnlSection, "En iyi 10 performans", "Maliyet bazında getiri yüzdesi", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, best.map { it.third }, best.map { it.first }, maxOf(180, best.size * 32 + 24), suffix = "%")
             addAnalyticsChart(pnlSection, "En zayıf 10 performans", "Maliyet bazında getiri yüzdesi", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, worst.map { it.third }, worst.map { it.first }, maxOf(180, worst.size * 32 + 24), suffix = "%")
+            addAnalyticsTable(pnlSection, "Kâr / zarar detay tablosu", listOf("Sembol", "Net K/Z", "Getiri"), byPnl.take(15).map { row ->
+                listOf(row.first, currency(row.second, "TRY"), String.format(Locale("tr", "TR"), "%.2f%%", row.third))
+            })
             addAnalyticsChart(pnlSection, "Getiri kaynakları", "Açık pozisyon, satış ve temettü katkısı", com.portfolio.app.ui.chart.PortfolioChartView.Type.DONUT,
                 listOf(kotlin.math.abs(openPnl), kotlin.math.abs(realized), kotlin.math.abs(dividendTotal)), listOf("Açık pozisyon", "Satış", "Temettü"), 205, suffix = " ₺")
             val months = (0..11).map { offset -> java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 11) } }
@@ -1412,23 +1419,23 @@ class MainActivity : AppCompatActivity() {
                 months.map { String.format(Locale("tr", "TR"), "%02d/%02d", it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 190, suffix = " ₺")
         }
 
-        // 4. Dividend analysis — yield is meaningful for equities only.
+        // 4. Dividend analysis — yield is meaningful for dividendEquities only.
         val dividendSection = addAnalyticsSection(container, "04 • Temettü", "Yalnızca BIST ve ABD hisse senetleri • son 12 ay net temettü / güncel piyasa değeri", R.color.portfolio_orange)
         fun isBistStock(a: AssetEntity): Boolean = a.category.trim().uppercase(Locale.ROOT) in setOf("STOCK", "BIST", "HISSE", "HISSE SENEDI", "HİSSE SENEDİ")
         fun isUsStock(a: AssetEntity): Boolean = a.category.trim().uppercase(Locale.ROOT) in setOf("US_STOCK", "USA_STOCK", "NASDAQ", "NYSE", "US STOCK", "AMERICAN_STOCK")
         fun isEquity(a: AssetEntity) = isBistStock(a) || isUsStock(a)
-        val equities = active.filter(::isEquity)
+        val dividendEquities = active.filter(::isEquity)
         val trailingStart = System.currentTimeMillis() - 365L * 24L * 60L * 60L * 1000L
-        val equityDividends12m = currentDividends.filter { it.paymentDate in trailingStart..System.currentTimeMillis() && equities.any { a -> a.id == it.assetId } }
+        val equityDividends12m = currentDividends.filter { it.paymentDate in trailingStart..System.currentTimeMillis() && dividendEquities.any { a -> a.id == it.assetId } }
         val dividendsByAsset12m = equityDividends12m.groupBy { it.assetId }.mapValues { (_, rows) -> rows.sumOf { dividendTry(it) } }
-        val marketGroups = listOf("BIST" to equities.filter(::isBistStock), "ABD" to equities.filter(::isUsStock))
+        val marketGroups = listOf("BIST" to dividendEquities.filter(::isBistStock), "ABD" to dividendEquities.filter(::isUsStock))
         val marketStats = marketGroups.map { (market, rows) ->
             val marketValue = rows.sumOf { marketTry(it) ?: 0.0 }
             val netDividend = rows.sumOf { dividendsByAsset12m[it.id] ?: 0.0 }
             val yieldPct = if (marketValue > 0.0) netDividend / marketValue * 100.0 else 0.0
             Triple(market, netDividend, yieldPct)
         }
-        if (equities.isEmpty()) {
+        if (dividendEquities.isEmpty()) {
             dividendSection.addView(TextView(this).apply {
                 text = "Temettü verimi için BIST veya ABD kategorisinde hisse senedi ekleyin."
                 textSize = 12f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
@@ -1439,7 +1446,7 @@ class MainActivity : AppCompatActivity() {
                 marketStats.map { it.third }, marketStats.map { it.first }, 190, suffix = "%")
             addAnalyticsChart(dividendSection, "BIST / ABD net temettü", "Stopaj sonrası net nakit akışı • TRY karşılığı", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR,
                 marketStats.map { it.second }, marketStats.map { it.first }, 190, suffix = " ₺")
-            val symbolRows = equities.map { asset ->
+            val symbolRows = dividendEquities.map { asset ->
                 val value = marketTry(asset) ?: 0.0
                 val net = dividendsByAsset12m[asset.id] ?: 0.0
                 val yieldPct = if (value > 0.0) net / value * 100.0 else 0.0
@@ -1452,8 +1459,8 @@ class MainActivity : AppCompatActivity() {
                     symbolRows.take(12).map { it.second }, symbolRows.take(12).map { it.first }, maxOf(190, symbolRows.take(12).size * 36 + 20), suffix = " ₺")
             }
             val months = (0..11).map { offset -> java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 11) } }
-            val monthlyBist = months.map { month -> equityDividends12m.filter { d -> equities.firstOrNull { it.id == d.assetId }?.let(::isBistStock) == true && java.util.Calendar.getInstance().apply { timeInMillis = d.paymentDate }.let { it.get(java.util.Calendar.MONTH) == month.get(java.util.Calendar.MONTH) && it.get(java.util.Calendar.YEAR) == month.get(java.util.Calendar.YEAR) } }.sumOf { dividendTry(it) } }
-            val monthlyUs = months.map { month -> equityDividends12m.filter { d -> equities.firstOrNull { it.id == d.assetId }?.let(::isUsStock) == true && java.util.Calendar.getInstance().apply { timeInMillis = d.paymentDate }.let { it.get(java.util.Calendar.MONTH) == month.get(java.util.Calendar.MONTH) && it.get(java.util.Calendar.YEAR) == month.get(java.util.Calendar.YEAR) } }.sumOf { dividendTry(it) } }
+            val monthlyBist = months.map { month -> equityDividends12m.filter { d -> dividendEquities.firstOrNull { it.id == d.assetId }?.let(::isBistStock) == true && java.util.Calendar.getInstance().apply { timeInMillis = d.paymentDate }.let { it.get(java.util.Calendar.MONTH) == month.get(java.util.Calendar.MONTH) && it.get(java.util.Calendar.YEAR) == month.get(java.util.Calendar.YEAR) } }.sumOf { dividendTry(it) } }
+            val monthlyUs = months.map { month -> equityDividends12m.filter { d -> dividendEquities.firstOrNull { it.id == d.assetId }?.let(::isUsStock) == true && java.util.Calendar.getInstance().apply { timeInMillis = d.paymentDate }.let { it.get(java.util.Calendar.MONTH) == month.get(java.util.Calendar.MONTH) && it.get(java.util.Calendar.YEAR) == month.get(java.util.Calendar.YEAR) } }.sumOf { dividendTry(it) } }
             addAnalyticsChart(dividendSection, "Aylık BIST temettü akışı", "Son 12 ay • TRY karşılığı", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthlyBist, months.map { String.format(Locale("tr", "TR"), "%02d/%02d", it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 190, suffix = " ₺")
             addAnalyticsChart(dividendSection, "Aylık ABD temettü akışı", "Son 12 ay • USD temettüler TRY'ye çevrildi", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthlyUs, months.map { String.format(Locale("tr", "TR"), "%02d/%02d", it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 190, suffix = " ₺")
             addAnalyticsTable(dividendSection, "BIST / ABD temettü özeti", listOf("Piyasa", "Net temettü", "Verim"), marketStats.map { listOf(it.first, currency(it.second, "TRY"), String.format(Locale("tr", "TR"), "%.2f%%", it.third)) })
