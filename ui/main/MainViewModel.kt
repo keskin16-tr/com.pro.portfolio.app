@@ -37,7 +37,7 @@ data class PriceSyncStatus(
 class MainViewModel(application:Application):AndroidViewModel(application){
  private val database=AppDatabase.getDatabase(application)
  private val repository=PortfolioRepository(database)
- private val marketData=MarketDataRepository()
+ private val marketData=MarketDataRepository(application)
  private val marketRates=MarketRatesRepository()
  private val priceSyncMutex = kotlinx.coroutines.sync.Mutex()
  private val ratesCache=RatesCacheManager(application)
