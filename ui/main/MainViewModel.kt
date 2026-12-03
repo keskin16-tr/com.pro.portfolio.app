@@ -39,6 +39,7 @@ class MainViewModel(application:Application):AndroidViewModel(application){
  private val repository=PortfolioRepository(database)
  private val marketData=MarketDataRepository()
  private val marketRates=MarketRatesRepository()
+ private val priceSyncMutex = kotlinx.coroutines.sync.Mutex()
  private val ratesCache=RatesCacheManager(application)
  private val _rates= kotlinx.coroutines.flow.MutableStateFlow(ratesCache.read())
  val rates:StateFlow<List<MarketRate>> = _rates
@@ -96,6 +97,8 @@ class MainViewModel(application:Application):AndroidViewModel(application){
   }
  }
  private suspend fun syncAssetPrices(assets: List<AssetEntity> = runCatching { database.assetDao().getAssetsOnce() }.getOrDefault(emptyList())): Boolean {
+  if (!priceSyncMutex.tryLock()) return false
+  try {
   val automatic = assets.filter { !it.priceSource.equals("MANUAL", true) }
   if (automatic.isEmpty()) {
    _priceSyncStatus.value = PriceSyncStatus(message = "Otomatik fiyat kaynağı seçilmiş varlık yok", lastUpdatedAt = System.currentTimeMillis())
@@ -128,6 +131,9 @@ class MainViewModel(application:Application):AndroidViewModel(application){
    message = if (failed == 0) "Tüm otomatik fiyatlar alındı" else "$failed varlığın fiyatı alınamadı; önceki fiyat korundu"
   )
   return changedAny
+  } finally {
+   priceSyncMutex.unlock()
+  }
  }
  fun refreshRates() { viewModelScope.launch { syncRates(force = true) } }
  fun refreshPrices() { viewModelScope.launch {
