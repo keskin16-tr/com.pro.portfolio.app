@@ -117,8 +117,6 @@ class MainViewModel(application:Application):AndroidViewModel(application){
    if (changed || stale) {
     val saved = runCatching { repository.updatePrice(asset.id, quote.price, quote.updatedAt) }.isSuccess
     if (saved) { updated++; changedAny = true }
-   } else {
-    updated++
    }
   }
   val received = quotes.size.coerceAtMost(automatic.size)
