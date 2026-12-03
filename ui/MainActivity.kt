@@ -56,6 +56,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dashboardView: View
     private lateinit var bottomNavigation: BottomNavigationView
     private var analyticsContainer: LinearLayout? = null
+    private val analyticsSectionCards = mutableListOf<Pair<String, View>>()
+    private var selectedAnalyticsSection = 0
     private var ratesContainer: LinearLayout? = null
     private var dashboardChartsContainer: LinearLayout? = null
     private val breakdownContainers = mutableMapOf<Int, LinearLayout>()
@@ -1115,22 +1117,28 @@ class MainActivity : AppCompatActivity() {
 
     private fun addAnalyticsSection(container: LinearLayout, title: String, subtitle: String, accent: Int): LinearLayout {
         val card = com.google.android.material.card.MaterialCardView(this).apply {
-            radius = dp(20).toFloat(); cardElevation = dp(2).toFloat()
+            radius = dp(20).toFloat(); cardElevation = dp(3).toFloat()
             setCardBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_surface))
-            strokeWidth = dp(1); setStrokeColor(ColorStateList.valueOf(0x333F5878))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14); bottomMargin = dp(2) }
+            strokeWidth = dp(1); setStrokeColor(ColorStateList.valueOf(0x554C78A8))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(4) }
         }
-        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(15), dp(14), dp(15), dp(15)) }
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(13), dp(13), dp(13)) }
         outer.addView(TextView(this).apply {
-            text = title.uppercase(Locale("tr", "TR")); textSize = 12f; letterSpacing = 0.08f
+            text = title.uppercase(Locale("tr", "TR")); textSize = 12f; letterSpacing = 0.09f
             typeface = Typeface.DEFAULT_BOLD; setTextColor(ContextCompat.getColor(this@MainActivity, accent))
         })
         outer.addView(TextView(this).apply {
             text = subtitle; textSize = 11f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
-            setPadding(0, dp(3), 0, dp(8))
+            setPadding(0, dp(3), 0, dp(9))
         })
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        outer.addView(body); card.addView(outer); container.addView(card)
+        val horizontal = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+        }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
+        horizontal.addView(body, android.widget.HorizontalScrollView.LayoutParams(-2, -2))
+        outer.addView(horizontal); card.addView(outer); container.addView(card)
+        analyticsSectionCards += title to card
         return body
     }
 
@@ -1144,11 +1152,35 @@ class MainActivity : AppCompatActivity() {
         val card = com.google.android.material.card.MaterialCardView(this).apply {
             radius = dp(15).toFloat(); setCardBackgroundColor(0xFF101827.toInt())
             strokeWidth = dp(1); setStrokeColor(ColorStateList.valueOf(0x223F5878))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(5) }
+            layoutParams = LinearLayout.LayoutParams(dp(304), -2).apply { marginEnd = dp(9); topMargin = dp(2); bottomMargin = dp(4) }
         }
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), dp(8), dp(11), dp(7)) }
         addPortfolioChart(content, title, subtitle, type, values, labels, height, center, suffix)
         card.addView(content); container.addView(card)
+    }
+
+    private fun addAnalyticsTable(container: LinearLayout, title: String, headers: List<String>, rows: List<List<String>>) {
+        val card = com.google.android.material.card.MaterialCardView(this).apply {
+            radius = dp(15).toFloat()
+            setCardBackgroundColor(0xFF101827.toInt())
+            strokeWidth = dp(1); setStrokeColor(ColorStateList.valueOf(0x334C78A8))
+            layoutParams = LinearLayout.LayoutParams(dp(330), -2).apply { marginEnd = dp(9) }
+        }
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(12), dp(13), dp(12)) }
+        column.addView(TextView(this).apply { text = title; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text)); setPadding(0, 0, 0, dp(8)) })
+        val header = TextView(this).apply { text = headers.joinToString("     "); textSize = 10f; typeface = Typeface.DEFAULT_BOLD; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_green)); setPadding(0, dp(5), 0, dp(7)) }
+        column.addView(header)
+        rows.forEachIndexed { index, row ->
+            column.addView(TextView(this).apply {
+                text = row.joinToString("     ")
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                setPadding(0, dp(7), 0, dp(7))
+                if (index < rows.lastIndex) setBackgroundColor(0x221D2D42)
+            })
+        }
+        if (rows.isEmpty()) column.addView(TextView(this).apply { text = "Henüz kayıt yok"; textSize = 11f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted)) })
+        card.addView(column); container.addView(card)
     }
 
     private fun renderAnalytics() {
@@ -1156,9 +1188,42 @@ class MainActivity : AppCompatActivity() {
         analyticsRenderHandler.postDelayed(analyticsRenderTask, 180L)
     }
 
+    private fun finishAnalyticsTabs(tabs: LinearLayout) {
+        tabs.removeAllViews()
+        analyticsSectionCards.forEachIndexed { index, entry ->
+            val selected = index == selectedAnalyticsSection.coerceIn(0, analyticsSectionCards.lastIndex.coerceAtLeast(0))
+            val button = com.google.android.material.button.MaterialButton(this).apply {
+                text = entry.first.substringAfter("•").trim().replaceFirstChar { it.uppercase() }
+                isAllCaps = false
+                textSize = 11f
+                cornerRadius = dp(18)
+                setPadding(dp(12), 0, dp(12), 0)
+                backgroundTintList = ColorStateList.valueOf(if (selected) 0xFF236B65.toInt() else 0xFF1A2739.toInt())
+                setTextColor(if (selected) Color.WHITE else ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                strokeWidth = dp(1)
+                strokeColor = ColorStateList.valueOf(if (selected) 0xFF31D0AA.toInt() else 0x334C78A8)
+                setOnClickListener {
+                    selectedAnalyticsSection = index
+                    analyticsSectionCards.forEachIndexed { i, pair -> pair.second.visibility = if (i == index) View.VISIBLE else View.GONE }
+                    finishAnalyticsTabs(tabs)
+                    (tabs.parent?.parent as? ScrollView)?.smoothScrollTo(0, 0)
+                }
+            }
+            tabs.addView(button, LinearLayout.LayoutParams(-2, dp(38)).apply { marginEnd = dp(7) })
+            entry.second.visibility = if (selected) View.VISIBLE else View.GONE
+        }
+    }
+
     private fun renderAnalyticsNow() {
         val container = analyticsContainer ?: return
         container.removeAllViews()
+        analyticsSectionCards.clear()
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val tabsScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(tabs, android.widget.HorizontalScrollView.LayoutParams(-2, -2))
+        }
+        container.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
         val active = currentAssets.filter { it.quantity > 0.0 }
         val snapshotsByAsset = currentPriceSnapshots.groupBy { it.assetId }
         val usdTry = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
@@ -1347,70 +1412,52 @@ class MainActivity : AppCompatActivity() {
                 months.map { String.format(Locale("tr", "TR"), "%02d/%02d", it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 190, suffix = " ₺")
         }
 
-        // 4. Dividends
-        val dividendSection = addAnalyticsSection(container, "04 • Temettü analizi", "Net nakit akışı, sembol ve dönem karşılaştırması", R.color.portfolio_orange)
-        val dividendGroups = currentDividends.groupBy { it.ticker.uppercase(Locale.ROOT) }.map { (name, rows) -> name to rows.sumOf { dividendTry(it) } }.sortedByDescending { it.second }
-        if (dividendGroups.isEmpty()) {
-            dividendSection.addView(TextView(this).apply { text = "Henüz temettü kaydı yok."; textSize = 12f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted)); setPadding(0, dp(8), 0, dp(8)) })
-        } else {
-            addAnalyticsChart(dividendSection, "Temettü • sembol bazında", "Stopaj sonrası net toplam • TRY", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR, dividendGroups.map { it.second }, dividendGroups.map { it.first }, maxOf(180, dividendGroups.size * 33 + 24), suffix = " ₺")
-            val months = (0..11).map { offset -> java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 11) } }
-            val monthly = months.map { month ->
-                currentDividends.filter { d ->
-                    val date = java.util.Calendar.getInstance().apply { timeInMillis = d.paymentDate }
-                    date.get(java.util.Calendar.MONTH) == month.get(java.util.Calendar.MONTH) && date.get(java.util.Calendar.YEAR) == month.get(java.util.Calendar.YEAR)
-                }.sumOf { dividendTry(it) }
-            }
-            addAnalyticsChart(dividendSection, "Aylık temettü akışı", "Son 12 ay • USD/USDT TRY'ye çevrildi", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthly,
-                months.map { String.format(Locale("tr", "TR"), "%02d/%02d", it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 190, suffix = " ₺")
-            val years = currentDividends.groupBy { java.util.Calendar.getInstance().apply { timeInMillis = it.paymentDate }.get(java.util.Calendar.YEAR) }.toSortedMap()
-            addAnalyticsChart(dividendSection, "Yıllık temettü karşılaştırması", "Yıllık net temettü toplamı", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, years.values.map { rows -> rows.sumOf { dividendTry(it) } }, years.keys.map { it.toString() }, 180, suffix = " ₺")
-        }
-
-        // Dividend yield is calculated as trailing-12-month net dividends / current
-        // market value. Categories without a dividend record remain visible at 0%.
+        // 4. Dividend analysis — yield is meaningful for equities only.
+        val dividendSection = addAnalyticsSection(container, "04 • Temettü", "Yalnızca BIST ve ABD hisse senetleri • son 12 ay net temettü / güncel piyasa değeri", R.color.portfolio_orange)
+        fun isBistStock(a: AssetEntity): Boolean = a.category.trim().uppercase(Locale.ROOT) in setOf("STOCK", "BIST", "HISSE", "HISSE SENEDI", "HİSSE SENEDİ")
+        fun isUsStock(a: AssetEntity): Boolean = a.category.trim().uppercase(Locale.ROOT) in setOf("US_STOCK", "USA_STOCK", "NASDAQ", "NYSE", "US STOCK", "AMERICAN_STOCK")
+        fun isEquity(a: AssetEntity) = isBistStock(a) || isUsStock(a)
+        val equities = active.filter(::isEquity)
         val trailingStart = System.currentTimeMillis() - 365L * 24L * 60L * 60L * 1000L
-        val dividendsByAsset12m = currentDividends
-            .filter { it.paymentDate in trailingStart..System.currentTimeMillis() }
-            .groupBy { it.assetId }
-            .mapValues { (_, rows) -> rows.sumOf { dividendTry(it) } }
-        val categoryYieldRows = active.groupBy { groupName(it) }.mapNotNull { (name, rows) ->
+        val equityDividends12m = currentDividends.filter { it.paymentDate in trailingStart..System.currentTimeMillis() && equities.any { a -> a.id == it.assetId } }
+        val dividendsByAsset12m = equityDividends12m.groupBy { it.assetId }.mapValues { (_, rows) -> rows.sumOf { dividendTry(it) } }
+        val marketGroups = listOf("BIST" to equities.filter(::isBistStock), "ABD" to equities.filter(::isUsStock))
+        val marketStats = marketGroups.map { (market, rows) ->
             val marketValue = rows.sumOf { marketTry(it) ?: 0.0 }
-            if (marketValue <= 0.0) null else {
-                val netDividend = rows.sumOf { dividendsByAsset12m[it.id] ?: 0.0 }
-                Triple(name, netDividend, netDividend / marketValue * 100.0)
-            }
-        }.sortedByDescending { it.third }
-        if (categoryYieldRows.isNotEmpty()) {
-            addAnalyticsChart(
-                dividendSection, "Kategori bazında temettü verimi",
-                "Son 12 ay net temettü / güncel kategori piyasa değeri • ağırlıklı verim",
-                com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
-                categoryYieldRows.map { it.third }, categoryYieldRows.map { it.first },
-                maxOf(185, categoryYieldRows.size * 36 + 18), suffix = "%"
-            )
-            addAnalyticsChart(
-                dividendSection, "Kategori bazında net temettü",
-                "Son 12 ay • stopaj sonrası, TRY karşılığı",
-                com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
-                categoryYieldRows.map { it.second }, categoryYieldRows.map { it.first },
-                maxOf(185, categoryYieldRows.size * 36 + 18), suffix = " ₺"
-            )
+            val netDividend = rows.sumOf { dividendsByAsset12m[it.id] ?: 0.0 }
+            val yieldPct = if (marketValue > 0.0) netDividend / marketValue * 100.0 else 0.0
+            Triple(market, netDividend, yieldPct)
         }
-        val assetYieldRows = active.mapNotNull { asset ->
-            val marketValue = marketTry(asset) ?: return@mapNotNull null
-            if (marketValue <= 0.0) return@mapNotNull null
-            val netDividend = dividendsByAsset12m[asset.id] ?: 0.0
-            Triple(symbol(asset), netDividend, netDividend / marketValue * 100.0)
-        }.filter { it.second > 0.0 }.sortedByDescending { it.third }.take(10)
-        if (assetYieldRows.isNotEmpty()) {
-            addAnalyticsChart(
-                dividendSection, "En yüksek temettü verimine sahip 10 varlık",
-                "Son 12 ay net temettü / güncel piyasa değeri",
-                com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
-                assetYieldRows.map { it.third }, assetYieldRows.map { it.first },
-                maxOf(185, assetYieldRows.size * 36 + 18), suffix = "%"
-            )
+        if (equities.isEmpty()) {
+            dividendSection.addView(TextView(this).apply {
+                text = "Temettü verimi için BIST veya ABD kategorisinde hisse senedi ekleyin."
+                textSize = 12f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                setPadding(0, dp(10), 0, dp(10))
+            })
+        } else {
+            addAnalyticsChart(dividendSection, "BIST / ABD temettü verimi", "Son 12 ay net temettü / ilgili piyasanın güncel hisse değeri", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR,
+                marketStats.map { it.third }, marketStats.map { it.first }, 190, suffix = "%")
+            addAnalyticsChart(dividendSection, "BIST / ABD net temettü", "Stopaj sonrası net nakit akışı • TRY karşılığı", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR,
+                marketStats.map { it.second }, marketStats.map { it.first }, 190, suffix = " ₺")
+            val symbolRows = equities.map { asset ->
+                val value = marketTry(asset) ?: 0.0
+                val net = dividendsByAsset12m[asset.id] ?: 0.0
+                val yieldPct = if (value > 0.0) net / value * 100.0 else 0.0
+                Triple((if (isBistStock(asset)) "BIST" else "ABD") + " • " + symbol(asset), net, yieldPct)
+            }.filter { it.second > 0.0 }.sortedByDescending { it.third }
+            if (symbolRows.isNotEmpty()) {
+                addAnalyticsChart(dividendSection, "Hisse bazında temettü verimi", "Son 12 ay • en yüksek 12 hisse", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
+                    symbolRows.take(12).map { it.third }, symbolRows.take(12).map { it.first }, maxOf(190, symbolRows.take(12).size * 36 + 20), suffix = "%")
+                addAnalyticsChart(dividendSection, "Hisse bazında net temettü", "Son 12 ay • en yüksek 12 hisse", com.portfolio.app.ui.chart.PortfolioChartView.Type.HORIZONTAL_BAR,
+                    symbolRows.take(12).map { it.second }, symbolRows.take(12).map { it.first }, maxOf(190, symbolRows.take(12).size * 36 + 20), suffix = " ₺")
+            }
+            val months = (0..11).map { offset -> java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, offset - 11) } }
+            val monthlyBist = months.map { month -> equityDividends12m.filter { d -> equities.firstOrNull { it.id == d.assetId }?.let(::isBistStock) == true && java.util.Calendar.getInstance().apply { timeInMillis = d.paymentDate }.let { it.get(java.util.Calendar.MONTH) == month.get(java.util.Calendar.MONTH) && it.get(java.util.Calendar.YEAR) == month.get(java.util.Calendar.YEAR) } }.sumOf { dividendTry(it) } }
+            val monthlyUs = months.map { month -> equityDividends12m.filter { d -> equities.firstOrNull { it.id == d.assetId }?.let(::isUsStock) == true && java.util.Calendar.getInstance().apply { timeInMillis = d.paymentDate }.let { it.get(java.util.Calendar.MONTH) == month.get(java.util.Calendar.MONTH) && it.get(java.util.Calendar.YEAR) == month.get(java.util.Calendar.YEAR) } }.sumOf { dividendTry(it) } }
+            addAnalyticsChart(dividendSection, "Aylık BIST temettü akışı", "Son 12 ay • TRY karşılığı", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthlyBist, months.map { String.format(Locale("tr", "TR"), "%02d/%02d", it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 190, suffix = " ₺")
+            addAnalyticsChart(dividendSection, "Aylık ABD temettü akışı", "Son 12 ay • USD temettüler TRY'ye çevrildi", com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthlyUs, months.map { String.format(Locale("tr", "TR"), "%02d/%02d", it.get(java.util.Calendar.MONTH) + 1, it.get(java.util.Calendar.YEAR) % 100) }, 190, suffix = " ₺")
+            addAnalyticsTable(dividendSection, "BIST / ABD temettü özeti", listOf("Piyasa", "Net temettü", "Verim"), marketStats.map { listOf(it.first, currency(it.second, "TRY"), String.format(Locale("tr", "TR"), "%.2f%%", it.third)) })
+            addAnalyticsTable(dividendSection, "Temettü ödeyen hisseler", listOf("Piyasa / sembol", "Net temettü", "Verim"), symbolRows.take(15).map { listOf(it.first, currency(it.second, "TRY"), String.format(Locale("tr", "TR"), "%.2f%%", it.third)) })
         }
 
         // 5. Technical analysis
@@ -1512,6 +1559,8 @@ class MainActivity : AppCompatActivity() {
             textSize = 11f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
             setPadding(dp(4), dp(14), dp(4), dp(24))
         })
+        finishAnalyticsTabs(tabs)
+
     }
 
     private fun writeExcel(uri: Uri?) {
