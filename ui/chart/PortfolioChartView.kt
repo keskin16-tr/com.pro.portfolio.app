@@ -166,6 +166,12 @@ class PortfolioChartView(context: Context) : View(context) {
             text.textAlign = Paint.Align.CENTER
             val every = max(1, ceil(values.size / max(2f, (right - left) / (55f * d))).toInt())
             if (i % every == 0) c.drawText(labels.getOrNull(i).orEmpty().take(7), cx, height - 8f * d, text)
+            if (values.size <= 12) {
+                text.textSize = 9f * resources.displayMetrics.scaledDensity
+                c.drawText(ellipsize(number(v), slot - 3f * d, text), cx,
+                    if (v >= 0.0) max(top + 10f * d, yy - 5f * d) else min(bottom - 2f * d, yy + 12f * d), text)
+                text.textSize = 10f * resources.displayMetrics.scaledDensity
+            }
             if (i == selected) tooltip(c, labels.getOrNull(i).orEmpty(), number(v))
         }
         text.textAlign = Paint.Align.LEFT
