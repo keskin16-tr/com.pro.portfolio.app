@@ -20,6 +20,28 @@ import com.portfolio.app.data.importer.ExcelImporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column as ComposeColumn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Card as ComposeCard
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme as ComposeMaterialTheme
+import androidx.compose.material3.Surface as ComposeSurface
+import androidx.compose.material3.Text as ComposeText
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -573,7 +595,129 @@ class MainActivity : AppCompatActivity() {
     private fun renderDividendRecordsPage() {
         val container = dividendsContainer ?: return
         container.removeAllViews()
-        addDividendRecordsTable(container, currentDividends, null, "Temettü geçmişi")
+        val records = currentDividends.sortedByDescending { it.paymentDate }
+        val composeView = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                ComposeMaterialTheme {
+                    DividendRecordsContent(records)
+                }
+            }
+        }
+        container.addView(composeView, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    @Composable
+    private fun DividendRecordsContent(dividends: List<DividendEntity>) {
+        val grouped = dividends.groupBy { it.currency.uppercase(Locale.ROOT) }.toSortedMap()
+        ComposeColumn(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ComposeCard(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = ComposeColor(0xFF131A2A))
+            ) {
+                ComposeColumn(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                    ComposeText(
+                        text = "TOPLAM TEMETTÜ",
+                        color = ComposeColor(0xFF9AA9C2),
+                        style = ComposeMaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (grouped.isEmpty()) {
+                        ComposeText("0,00 TRY", color = ComposeColor(0xFF10B981), style = ComposeMaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        ComposeText("Henüz temettü kaydı bulunmuyor.", color = ComposeColor(0xFF9AA9C2), style = ComposeMaterialTheme.typography.bodySmall)
+                    } else {
+                        grouped.forEach { (code, items) ->
+                            val net = items.sumOf { it.netAmount }
+                            ComposeText(
+                                text = currency(net, code),
+                                color = ComposeColor(0xFF10B981),
+                                style = ComposeMaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ComposeText(
+                        text = "${dividends.size} ödeme kaydı • Brüt, stopaj ve net toplamlar para birimine göre ayrı hesaplanır",
+                        color = ComposeColor(0xFF9AA9C2),
+                        style = ComposeMaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+
+            grouped.forEach { (code, items) ->
+                val gross = items.sumOf { it.grossAmount }
+                val tax = items.sumOf { it.withholdingTax }
+                val net = items.sumOf { it.netAmount }
+                ComposeCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = ComposeColor(0xFF131A2A))
+                ) {
+                    ComposeColumn(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ComposeText("TOPLAM ÖZET • $code", color = ComposeColor(0xFF9AA9C2), fontWeight = FontWeight.Bold)
+                        SummaryAmountRow("Brüt temettü", currency(gross, code), ComposeColor(0xFFE5EAF3))
+                        SummaryAmountRow("Stopaj", currency(tax, code), ComposeColor(0xFFEF4444))
+                        SummaryAmountRow("Net temettü", currency(net, code), ComposeColor(0xFF10B981), true)
+                    }
+                }
+            }
+
+            ComposeCard(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = ComposeColor(0xFF131A2A))
+            ) {
+                ComposeColumn(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                    ComposeText("Temettü geçmişi", color = ComposeColor(0xFFE5EAF3), style = ComposeMaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        TableCell("TARİH", 0.82f, true)
+                        TableCell("VARLIK", 1.35f, true)
+                        TableCell("NET", 1.05f, true, true)
+                    }
+                    ComposeSurface(color = ComposeColor(0x334C78A8), modifier = Modifier.fillMaxWidth().height(1.dp)) {}
+                    if (dividends.isEmpty()) {
+                        ComposeText("Henüz temettü kaydı bulunmuyor.", color = ComposeColor(0xFF9AA9C2), modifier = Modifier.padding(vertical = 14.dp))
+                    } else {
+                        dividends.forEach { item ->
+                            val date = SimpleDateFormat("dd.MM.yy", Locale("tr", "TR")).format(Date(item.paymentDate))
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
+                                TableCell(date, 0.82f)
+                                ComposeColumn(modifier = Modifier.weight(1.35f)) {
+                                    ComposeText(item.ticker.ifBlank { "Varlık #${item.assetId}" }, color = ComposeColor(0xFFE5EAF3), style = ComposeMaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    ComposeText("Brüt ${currency(item.grossAmount, item.currency)}", color = ComposeColor(0xFF9AA9C2), style = ComposeMaterialTheme.typography.labelSmall)
+                                    ComposeText("Stopaj ${currency(item.withholdingTax, item.currency)}", color = ComposeColor(0xFF9AA9C2), style = ComposeMaterialTheme.typography.labelSmall)
+                                }
+                                TableCell(currency(item.netAmount, item.currency), 1.05f, false, true)
+                            }
+                            ComposeSurface(color = ComposeColor(0x223F5878), modifier = Modifier.fillMaxWidth().height(1.dp)) {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SummaryAmountRow(label: String, amount: String, color: ComposeColor, emphasize: Boolean = false) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            ComposeText(label, color = ComposeColor(0xFF9AA9C2), style = ComposeMaterialTheme.typography.bodyMedium)
+            ComposeText(amount, color = color, style = ComposeMaterialTheme.typography.bodyMedium, fontWeight = if (emphasize) FontWeight.Bold else FontWeight.Medium)
+        }
+    }
+
+    @Composable
+    private fun TableCell(value: String, weight: Float, header: Boolean = false, end: Boolean = false) {
+        ComposeText(
+            text = value,
+            modifier = Modifier.weight(weight),
+            color = if (header) ComposeColor(0xFF10B981) else ComposeColor(0xFFE5EAF3),
+            style = if (header) ComposeMaterialTheme.typography.labelSmall else ComposeMaterialTheme.typography.bodySmall,
+            fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = if (end) androidx.compose.ui.text.style.TextAlign.End else androidx.compose.ui.text.style.TextAlign.Start
+        )
     }
 
     private fun addDividendRecordsTable(
