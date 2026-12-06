@@ -20,16 +20,14 @@ import com.portfolio.app.data.importer.ExcelImporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column as ComposeColumn
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Card as ComposeCard
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme as ComposeMaterialTheme
@@ -708,10 +706,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     @Composable
-    private fun TableCell(value: String, weight: Float, header: Boolean = false, end: Boolean = false) {
+    private fun RowScope.TableCell(value: String, weight: Float, header: Boolean = false, end: Boolean = false) {
         ComposeText(
             text = value,
-            modifier = Modifier.fillMaxWidth(weight),
+            modifier = Modifier.weight(weight),
             color = if (header) ComposeColor(0xFF10B981) else ComposeColor(0xFFE5EAF3),
             style = if (header) ComposeMaterialTheme.typography.labelSmall else ComposeMaterialTheme.typography.bodySmall,
             fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
