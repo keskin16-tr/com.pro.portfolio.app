@@ -56,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dashboardView: View
     private lateinit var bottomNavigation: BottomNavigationView
     private var analyticsContainer: LinearLayout? = null
+    private var dividendsContainer: LinearLayout? = null
     private val analyticsSectionCards = mutableListOf<Pair<String, View>>()
     private var selectedAnalyticsSection = 0
     private var ratesContainer: LinearLayout? = null
@@ -320,6 +321,11 @@ class MainActivity : AppCompatActivity() {
             pageClockViews += pageClock
             content.addView(pageClock)
             content.addView(body)
+            if (id == NAV_DIVIDENDS) {
+                body.visibility = View.GONE
+                dividendsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                content.addView(dividendsContainer)
+            }
             if (id == NAV_ASSETS) content.addView(actionButton("Yeni varlık / alış ekle", R.color.portfolio_green) { showAddAssetDialog() })
             if (id == NAV_TRADES) {
                 content.addView(actionButton("İşlem Ekle", R.color.portfolio_green) { showAddTransactionDialog() })
@@ -532,6 +538,7 @@ class MainActivity : AppCompatActivity() {
     private fun showPage(id: Int) {
         dashboardView.visibility = if (id == NAV_HOME) View.VISIBLE else View.GONE
         pageViews.forEach { (pageId, view) -> view.visibility = if (pageId == id) View.VISIBLE else View.GONE }
+        if (id == NAV_HOME) renderDashboardCharts()
         val selectedNavId = if (id in listOf(NAV_DIVIDENDS, NAV_EXPORT, NAV_CATEGORIES, NAV_BROKERS, NAV_IMPORT, NAV_BIST, NAV_CRYPTO, NAV_RATES)) NAV_MORE else id
         bottomNavigation.menu.findItem(selectedNavId)?.isChecked = true
         binding.fabAddAsset.visibility = View.GONE
@@ -539,49 +546,119 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updatePageContent() {
-        pageTexts[NAV_ASSETS]?.text = ""
-        renderAssetManagement()
-        pageTexts[NAV_TRADES]?.text = ""
-        renderTradeManagement()
-        renderMarketAssets(NAV_BIST)
-        renderMarketAssets(NAV_CRYPTO)
-        renderMarketRates()
-        renderBreakdownPages()
-        /* legacy summary text disabled: management cards provide per-record actions */
-        /* pageTexts[NAV_ASSETS]?.text = if (currentAssets.isEmpty()) {
-            "Henüz portföy varlığı eklenmedi."
-        } else currentAssets.joinToString("\n\n") { asset ->
-            val price = asset.lastPrice ?: asset.costPrice
-            val value = asset.quantity * price
-            val pnl = (price - asset.costPrice) * asset.quantity
-            "${asset.ticker} — ${asset.name}\nKategori: ${categoryLabel(asset.category)} • Aracı kurum: ${asset.broker}\nAdet: ${formatNumber(asset.quantity)} • Ortalama maliyet: ${currency(asset.costPrice)}\nSon fiyat: ${currency(price)} • Piyasa değeri: ${currency(value)}\nKâr/Zarar: ${currency(pnl)}"
+        if (!::dashboardView.isInitialized) return
+        if (dashboardView.visibility == View.VISIBLE) {
+            renderDashboardCharts()
+            return
         }
-        pageTexts[NAV_TRADES]?.text = if (currentTrades.isEmpty()) {
-            "Henüz alış veya satış işlemi bulunmuyor."
-        } else currentTrades.joinToString("\n\n") { trade ->
-            val symbol = currentAssets.firstOrNull { it.id == trade.assetId }?.ticker ?: "Varlık #${trade.assetId}"
-            val date = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("tr", "TR")).format(Date(trade.executedAt))
-            "${if (trade.action == "SELL") "SATIŞ" else "ALIŞ"} • $symbol\n$date\nMiktar: ${formatNumber(trade.quantity)} × ${currency(trade.unitPrice)}\nKomisyon: ${currency(trade.fee)}" +
-                if (trade.action == "SELL") "\nGerçekleşen K/Z: ${currency(trade.realizedProfit)}" else ""
+        val visiblePage = pageViews.entries.firstOrNull { it.value.visibility == View.VISIBLE }?.key ?: return
+        when (visiblePage) {
+            NAV_ASSETS -> renderAssetManagement()
+            NAV_TRADES -> renderTradeManagement()
+            NAV_DIVIDENDS -> renderDividendRecordsPage()
+            NAV_ANALYTICS -> renderAnalytics()
+            NAV_BIST -> renderMarketAssets(NAV_BIST)
+            NAV_CRYPTO -> renderMarketAssets(NAV_CRYPTO)
+            NAV_RATES -> renderMarketRates()
+            NAV_CATEGORIES, NAV_BROKERS -> renderBreakdownPages()
+            NAV_IMPORT -> pageTexts[NAV_IMPORT]?.text =
+                "Excel çalışma kitabında Varlıklar ve İşlemler sayfaları bulunmalıdır. Varlıklar sayfası id, name, symbol, category, account, quantity, unit_price, currency ve cost_per_unit alanlarını; İşlemler sayfası işlem türü, miktar, birim fiyat, tarih, applied ve gerçekleşen kâr/zarar alanlarını kullanır. Alış, satış, para girişi, para çıkışı, transfer ve temettü geçmişi birlikte geri yüklenir. Birleştirme mevcut varlıkları korur; tam değiştirme mevcut portföyü yedek dosyayla değiştirir."
+            NAV_MORE -> pageTexts[NAV_MORE]?.text =
+                "Kategori ve aracı kurum dağılımlarını inceleyin; temettü kayıtlarına ulaşın veya Excel dosyalarını içe/dışa aktarın."
+            NAV_EXPORT -> pageTexts[NAV_EXPORT]?.text =
+                "Excel yedeği, içe aktarma ile uyumlu iki sayfa (Varlıklar ve İşlemler), filtrelenebilir başlıklar ve sabit başlık satırı içerir. PDF raporu portföy özetini, varlıkları ve işlem/temettü geçmişini çok sayfalı A4 biçiminde dışa aktarır."
         }
-        */
-        pageTexts[NAV_DIVIDENDS]?.text = "Net temettü toplamı: " + currentDividends.groupBy { it.currency }.entries.joinToString(" • ") { (ccy, rows) -> currency(rows.sumOf { it.netAmount }, ccy) } + "\n\n" + if (currentDividends.isEmpty()) {
-            "Henüz temettü kaydı bulunmuyor."
-        } else currentDividends.joinToString("\n\n") { dividend ->
-            val date = SimpleDateFormat("dd.MM.yyyy", Locale("tr", "TR")).format(Date(dividend.paymentDate))
-            "${dividend.ticker} • $date\nBrüt: ${currency(dividend.grossAmount, dividend.currency)} • Stopaj: ${currency(dividend.withholdingTax, dividend.currency)}\nNet temettü: ${currency(dividend.netAmount, dividend.currency)}"
-        }
-        pageTexts[NAV_CATEGORIES]?.text = ""
-        pageTexts[NAV_BROKERS]?.text = ""
-        pageTexts[NAV_IMPORT]?.text =
-            "Excel çalışma kitabında Varlıklar ve İşlemler sayfaları bulunmalıdır. Varlıklar sayfası id, name, symbol, category, account, quantity, unit_price, currency ve cost_per_unit alanlarını; İşlemler sayfası işlem türü, miktar, birim fiyat, tarih, applied ve gerçekleşen kâr/zarar alanlarını kullanır. Alış, satış, para girişi, para çıkışı, transfer ve temettü geçmişi birlikte geri yüklenir. Birleştirme mevcut varlıkları korur; tam değiştirme mevcut portföyü yedek dosyayla değiştirir."
-        pageTexts[NAV_MORE]?.text =
-            "Kategori ve aracı kurum dağılımlarını inceleyin; temettü kayıtlarına ulaşın veya Excel dosyalarını içe/dışa aktarın."
-        pageTexts[NAV_EXPORT]?.text =
-            "Excel yedeği, içe aktarma ile uyumlu iki sayfa (Varlıklar ve İşlemler), filtrelenebilir başlıklar ve sabit başlık satırı içerir. PDF raporu portföy özetini, varlıkları ve işlem/temettü geçmişini çok sayfalı A4 biçiminde dışa aktarır."
-        renderAnalytics()
     }
 
+    private fun renderDividendRecordsPage() {
+        val container = dividendsContainer ?: return
+        container.removeAllViews()
+        addDividendRecordsTable(container, currentDividends, null, "Temettü geçmişi")
+    }
+
+    private fun addDividendRecordsTable(
+        container: LinearLayout,
+        dividends: List<DividendEntity>,
+        limit: Int?,
+        title: String
+    ) {
+        val sorted = dividends.sortedByDescending { it.paymentDate }
+        val rows = if (limit == null) sorted else sorted.take(limit)
+        val card = com.google.android.material.card.MaterialCardView(this).apply {
+            radius = dp(16).toFloat()
+            setCardBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_surface))
+            strokeWidth = dp(1)
+            setStrokeColor(ColorStateList.valueOf(0x334C78A8))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(12)
+                bottomMargin = dp(12)
+            }
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+        }
+        body.addView(TextView(this).apply {
+            text = title
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text))
+            setPadding(0, 0, 0, dp(8))
+        })
+        fun addCells(parent: LinearLayout, date: String, asset: String, net: String, detail: String, header: Boolean = false) {
+            val row = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(if (header) 7 else 9), 0, dp(if (header) 7 else 9))
+            }
+            fun cell(value: String, weight: Float, align: Int = Gravity.START) {
+                row.addView(TextView(this@MainActivity).apply {
+                    text = value
+                    textSize = if (header) 10f else 12f
+                    gravity = align or Gravity.CENTER_VERTICAL
+                    maxLines = if (header) 1 else 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    typeface = if (header) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setTextColor(ContextCompat.getColor(this@MainActivity,
+                        if (header) R.color.portfolio_green else R.color.portfolio_text))
+                }, LinearLayout.LayoutParams(0, -2, weight))
+            }
+            cell(date, .82f)
+            cell(if (header) asset else "$asset\n$detail", 1.35f)
+            cell(net, 1.05f, Gravity.END)
+            parent.addView(row)
+            if (!header) parent.addView(View(this@MainActivity).apply {
+                setBackgroundColor(0x223F5878)
+                layoutParams = LinearLayout.LayoutParams(-1, dp(1))
+            })
+        }
+        addCells(body, "TARİH", "VARLIK", "NET", "", true)
+        if (rows.isEmpty()) {
+            body.addView(TextView(this).apply {
+                text = "Henüz temettü kaydı bulunmuyor."
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+                setPadding(0, dp(12), 0, dp(8))
+            })
+        } else rows.forEach { dividend ->
+            val date = SimpleDateFormat("dd.MM.yy", Locale("tr", "TR")).format(Date(dividend.paymentDate))
+            val detail = "Brüt ${currency(dividend.grossAmount, dividend.currency)} • Stopaj ${currency(dividend.withholdingTax, dividend.currency)}"
+            addCells(body, date, dividend.ticker.ifBlank { "Varlık #${dividend.assetId}" },
+                currency(dividend.netAmount, dividend.currency), detail)
+        }
+        if (limit != null && sorted.size > rows.size) {
+            body.addView(TextView(this).apply {
+                text = "Tüm kayıtları görmek için Temettüler sayfasını açın"
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_green))
+                setPadding(0, dp(9), 0, dp(2))
+                setOnClickListener { showPage(NAV_DIVIDENDS) }
+            })
+        }
+        card.addView(body)
+        container.addView(card)
+    }
     private fun fxRateToTry(currencyCode: String): Double? {
         return when (currencyCode.uppercase(Locale.ROOT)) {
             "TRY" -> 1.0
@@ -642,9 +719,11 @@ class MainActivity : AppCompatActivity() {
             set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
         }.timeInMillis
         val active = currentAssets.filter { it.quantity > 0.0 }
+        val snapshotsByAsset = currentPriceSnapshots.groupBy { it.assetId }
         val priceMoves = active.mapNotNull { asset ->
-            val previous = currentPriceSnapshots.filter { it.assetId == asset.id && it.snapshotDate < todayStart }
-                .maxByOrNull { it.snapshotDate } ?: return@mapNotNull null
+            val previous = snapshotsByAsset[asset.id].orEmpty().asSequence()
+                .filter { it.snapshotDate < todayStart }.maxByOrNull { it.snapshotDate }
+                ?: return@mapNotNull null
             val price = asset.lastPrice ?: return@mapNotNull null
             convertCurrency((price - previous.price) * asset.quantity, asset.currency, displayCurrency)
         }
@@ -675,7 +754,7 @@ class MainActivity : AppCompatActivity() {
         binding.tvDailyProfitLoss.setTextColor(ContextCompat.getColor(this, if ((daily ?: 0.0) < 0.0) R.color.portfolio_orange else R.color.portfolio_text))
         binding.tvHeaderTitle.contentDescription = "Toplam portföy piyasa değeri: " + binding.tvTotalValue.text + ". Kâr zarar: " + binding.tvTotalProfitLoss.text + ". Getiri: " + binding.tvTotalProfitLossPercent.text
         updateDashboardAllocationChart()
-        renderDashboardCharts()
+        if (dashboardView.visibility == View.VISIBLE) renderDashboardCharts()
     }
 
     private fun setupDashboardCharts() {
@@ -687,6 +766,7 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(charts)
         dashboardChartsContainer = charts
+        renderDashboardCharts()
     }
 
     private fun updateDashboardAllocationChart() {
@@ -702,11 +782,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderDashboardCharts() {
+        if (!::dashboardView.isInitialized || dashboardView.visibility != View.VISIBLE) return
         dashboardChartHandler.removeCallbacks(dashboardChartTask)
-        dashboardChartHandler.postDelayed(dashboardChartTask, 160L)
+        dashboardChartHandler.postDelayed(dashboardChartTask, 650L)
     }
 
     private fun renderDashboardChartsNow() {
+        if (!::dashboardView.isInitialized || dashboardView.visibility != View.VISIBLE) return
         val container = dashboardChartsContainer ?: return
         container.removeAllViews()
         if (currentAssets.isEmpty()) return
@@ -758,6 +840,7 @@ class MainActivity : AppCompatActivity() {
         if (monthly.any { it != 0.0 }) addPortfolioChart(container, "Aylık gerçekleşmiş gelir", "Satış kâr/zararı + net temettü",
             com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthly, monthlyLabels, 220,
             suffix = if (selectedSummaryCurrency == "TRY") " ₺" else " $")
+        addDividendRecordsTable(container, currentDividends, 6, "Son temettü ödemeleri")
     }
 
     private fun renderMarketAssets(pageId: Int) {
@@ -1131,13 +1214,11 @@ class MainActivity : AppCompatActivity() {
             text = subtitle; textSize = 11f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
             setPadding(0, dp(3), 0, dp(9))
         })
-        val horizontal = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP
         }
-        val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
-        horizontal.addView(body, android.widget.FrameLayout.LayoutParams(-2, -2))
-        outer.addView(horizontal); card.addView(outer); container.addView(card)
+        outer.addView(body); card.addView(outer); container.addView(card)
         analyticsSectionCards += title to card
         return body
     }
@@ -1152,7 +1233,7 @@ class MainActivity : AppCompatActivity() {
         val card = com.google.android.material.card.MaterialCardView(this).apply {
             radius = dp(15).toFloat(); setCardBackgroundColor(0xFF101827.toInt())
             strokeWidth = dp(1); setStrokeColor(ColorStateList.valueOf(0x223F5878))
-            layoutParams = LinearLayout.LayoutParams(dp(304), -2).apply { marginEnd = dp(9); topMargin = dp(2); bottomMargin = dp(4) }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(10) }
         }
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), dp(8), dp(11), dp(7)) }
         addPortfolioChart(content, title, subtitle, type, values, labels, height, center, suffix)
@@ -1164,7 +1245,7 @@ class MainActivity : AppCompatActivity() {
             radius = dp(15).toFloat()
             setCardBackgroundColor(0xFF101827.toInt())
             strokeWidth = dp(1); setStrokeColor(ColorStateList.valueOf(0x334C78A8))
-            layoutParams = LinearLayout.LayoutParams(dp(330), -2).apply { marginEnd = dp(9) }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
         }
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(12), dp(13), dp(12)) }
         column.addView(TextView(this).apply { text = title; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text)); setPadding(0, 0, 0, dp(8)) })
@@ -1184,11 +1265,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderAnalytics() {
+        if (pageViews[NAV_ANALYTICS]?.visibility != View.VISIBLE) return
         analyticsRenderHandler.removeCallbacks(analyticsRenderTask)
-        analyticsRenderHandler.postDelayed(analyticsRenderTask, 180L)
+        analyticsRenderHandler.postDelayed(analyticsRenderTask, 500L)
     }
 
-    private fun finishAnalyticsTabs(tabs: LinearLayout) {
+    private fun finishAnalyticsTabs(tabs: android.widget.GridLayout) {
         tabs.removeAllViews()
         analyticsSectionCards.forEachIndexed { index, entry ->
             val selected = index == selectedAnalyticsSection.coerceIn(0, analyticsSectionCards.lastIndex.coerceAtLeast(0))
@@ -1209,7 +1291,15 @@ class MainActivity : AppCompatActivity() {
                     (tabs.parent?.parent as? ScrollView)?.smoothScrollTo(0, 0)
                 }
             }
-            tabs.addView(button, LinearLayout.LayoutParams(-2, dp(38)).apply { marginEnd = dp(7) })
+            val tabParams = android.widget.GridLayout.LayoutParams(
+                android.widget.GridLayout.spec(index / 2),
+                android.widget.GridLayout.spec(index % 2, 1f)
+            ).apply {
+                width = 0
+                height = dp(40)
+                setMargins(0, dp(3), dp(6), dp(3))
+            }
+            tabs.addView(button, tabParams)
             entry.second.visibility = if (selected) View.VISIBLE else View.GONE
         }
     }
@@ -1218,12 +1308,12 @@ class MainActivity : AppCompatActivity() {
         val container = analyticsContainer ?: return
         container.removeAllViews()
         analyticsSectionCards.clear()
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val tabsScroll = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(tabs, android.widget.FrameLayout.LayoutParams(-2, -2))
+        val tabs = android.widget.GridLayout(this).apply {
+            columnCount = 2
+            useDefaultMargins = false
+            alignmentMode = android.widget.GridLayout.ALIGN_BOUNDS
         }
-        container.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+        container.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         val active = currentAssets.filter { it.quantity > 0.0 }
         val snapshotsByAsset = currentPriceSnapshots.groupBy { it.assetId }
         val usdTry = currentRates.firstOrNull { it.title.equals("Dolar / TL", true) }?.value
