@@ -199,7 +199,7 @@ class MainActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.rates.collect { currentRates = it; updateSummary(); renderMarketRates(); renderTopRates() }
+                viewModel.rates.collect { currentRates = it; updateSummary(); renderMarketRates(); renderTopRates(); if (pageViews[NAV_DIVIDENDS]?.visibility == View.VISIBLE) renderDividendRecordsPage() }
             }
         }
         lifecycleScope.launch {
