@@ -610,68 +610,37 @@ class MainActivity : AppCompatActivity() {
     private fun DividendRecordsContent(dividends: List<DividendEntity>) {
         val grouped = dividends.groupBy { it.currency.uppercase(Locale.ROOT) }.toSortedMap()
         ComposeColumn(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ComposeCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = ComposeColor(0xFF131A2A))
-            ) {
-                ComposeColumn(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                    ComposeText(
-                        text = "TOPLAM TEMETTÜ",
-                        color = ComposeColor(0xFF9AA9C2),
-                        style = ComposeMaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+            ComposeCard(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = ComposeColor(0xFF131A2A))) {
+                ComposeColumn(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ComposeText("TOPLAM TEMETTÜ", color = ComposeColor(0xFF9AA9C2), style = ComposeMaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     if (grouped.isEmpty()) {
                         ComposeText("0,00 TRY", color = ComposeColor(0xFF10B981), style = ComposeMaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         ComposeText("Henüz temettü kaydı bulunmuyor.", color = ComposeColor(0xFF9AA9C2), style = ComposeMaterialTheme.typography.bodySmall)
                     } else {
                         grouped.forEach { (code, items) ->
+                            val gross = items.sumOf { it.grossAmount }
+                            val tax = items.sumOf { it.withholdingTax }
                             val net = items.sumOf { it.netAmount }
-                            ComposeText(
-                                text = currency(net, code),
-                                color = ComposeColor(0xFF10B981),
-                                style = ComposeMaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold
-                            )
+                            ComposeColumn(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ComposeText("TOPLAM ÖZET • $code", color = ComposeColor(0xFF10B981), style = ComposeMaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                SummaryAmountRow("Brüt temettü", currency(gross, code), ComposeColor(0xFFE5EAF3), convertedTry = if (code == "USD") convertCurrency(gross, code, "TRY")?.let { "≈ " + currency(it, "TRY") } else null)
+                                SummaryAmountRow("Stopaj", currency(tax, code), ComposeColor(0xFFEF4444), convertedTry = if (code == "USD") convertCurrency(tax, code, "TRY")?.let { "≈ " + currency(it, "TRY") } else null)
+                                SummaryAmountRow("Net temettü", currency(net, code), ComposeColor(0xFF10B981), true, if (code == "USD") convertCurrency(net, code, "TRY")?.let { "≈ " + currency(it, "TRY") } else null)
+                            }
+                            if (code != grouped.keys.last()) ComposeSurface(color = ComposeColor(0x334C78A8), modifier = Modifier.fillMaxWidth().height(1.dp)) {}
                         }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    ComposeText(
-                        text = "${dividends.size} ödeme kaydı • Brüt, stopaj ve net toplamlar para birimine göre ayrı hesaplanır",
-                        color = ComposeColor(0xFF9AA9C2),
-                        style = ComposeMaterialTheme.typography.bodySmall
-                    )
+                    ComposeText("${dividends.size} ödeme kaydı • USD tutarlarının TRY karşılığı güncel Dolar/TL kuruyla hesaplanır", color = ComposeColor(0xFF9AA9C2), style = ComposeMaterialTheme.typography.bodySmall)
                 }
             }
-
-            grouped.forEach { (code, items) ->
-                val gross = items.sumOf { it.grossAmount }
-                val tax = items.sumOf { it.withholdingTax }
-                val net = items.sumOf { it.netAmount }
-                ComposeCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = ComposeColor(0xFF131A2A))
-                ) {
-                    ComposeColumn(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ComposeText("TOPLAM ÖZET • $code", color = ComposeColor(0xFF9AA9C2), fontWeight = FontWeight.Bold)
-                        SummaryAmountRow("Brüt temettü", currency(gross, code), ComposeColor(0xFFE5EAF3))
-                        SummaryAmountRow("Stopaj", currency(tax, code), ComposeColor(0xFFEF4444))
-                        SummaryAmountRow("Net temettü", currency(net, code), ComposeColor(0xFF10B981), true)
-                    }
-                }
-            }
-
-            ComposeCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = ComposeColor(0xFF131A2A))
-            ) {
+            ComposeCard(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = ComposeColor(0xFF131A2A))) {
                 ComposeColumn(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                     ComposeText("Temettü geçmişi", color = ComposeColor(0xFFE5EAF3), style = ComposeMaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                        TableCell("TARİH", 0.82f, true)
-                        TableCell("VARLIK", 1.35f, true)
+                        TableCell("TARİH", 0.78f, true)
+                        TableCell("VARLIK", 1.15f, true)
+                        TableCell("MİKTAR", 0.85f, true, true)
                         TableCell("NET", 1.05f, true, true)
                     }
                     ComposeSurface(color = ComposeColor(0x334C78A8), modifier = Modifier.fillMaxWidth().height(1.dp)) {}
@@ -681,12 +650,13 @@ class MainActivity : AppCompatActivity() {
                         dividends.forEach { item ->
                             val date = SimpleDateFormat("dd.MM.yy", Locale("tr", "TR")).format(Date(item.paymentDate))
                             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
-                                TableCell(date, 0.82f)
-                                ComposeColumn(modifier = Modifier.weight(1.35f)) {
+                                TableCell(date, 0.78f)
+                                ComposeColumn(modifier = Modifier.weight(1.15f)) {
                                     ComposeText(item.ticker.ifBlank { "Varlık #${item.assetId}" }, color = ComposeColor(0xFFE5EAF3), style = ComposeMaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     ComposeText("Brüt ${currency(item.grossAmount, item.currency)}", color = ComposeColor(0xFF9AA9C2), style = ComposeMaterialTheme.typography.labelSmall)
                                     ComposeText("Stopaj ${currency(item.withholdingTax, item.currency)}", color = ComposeColor(0xFF9AA9C2), style = ComposeMaterialTheme.typography.labelSmall)
                                 }
+                                TableCell(formatNumber(item.quantityAtPayment), 0.85f, false, true)
                                 TableCell(currency(item.netAmount, item.currency), 1.05f, false, true)
                             }
                             ComposeSurface(color = ComposeColor(0x223F5878), modifier = Modifier.fillMaxWidth().height(1.dp)) {}
@@ -696,12 +666,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
-
     @Composable
-    private fun SummaryAmountRow(label: String, amount: String, color: ComposeColor, emphasize: Boolean = false) {
+    private fun SummaryAmountRow(label: String, amount: String, color: ComposeColor, emphasize: Boolean = false, convertedTry: String? = null) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             ComposeText(label, color = ComposeColor(0xFF9AA9C2), style = ComposeMaterialTheme.typography.bodyMedium)
-            ComposeText(amount, color = color, style = ComposeMaterialTheme.typography.bodyMedium, fontWeight = if (emphasize) FontWeight.Bold else FontWeight.Medium)
+            ComposeColumn(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                ComposeText(amount, color = color, style = ComposeMaterialTheme.typography.bodyMedium, fontWeight = if (emphasize) FontWeight.Bold else FontWeight.Medium)
+                if (convertedTry != null) ComposeText(convertedTry, color = ComposeColor(0xFF9AA9C2), style = ComposeMaterialTheme.typography.labelSmall)
+            }
         }
     }
 
