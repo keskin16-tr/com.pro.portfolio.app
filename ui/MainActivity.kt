@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column as ComposeColumn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -710,7 +711,7 @@ class MainActivity : AppCompatActivity() {
     private fun TableCell(value: String, weight: Float, header: Boolean = false, end: Boolean = false) {
         ComposeText(
             text = value,
-            modifier = Modifier.weight(weight),
+            modifier = Modifier.fillMaxWidth(weight),
             color = if (header) ComposeColor(0xFF10B981) else ComposeColor(0xFFE5EAF3),
             style = if (header) ComposeMaterialTheme.typography.labelSmall else ComposeMaterialTheme.typography.bodySmall,
             fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
