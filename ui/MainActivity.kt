@@ -791,6 +791,7 @@ class MainActivity : AppCompatActivity() {
         if (!::dashboardView.isInitialized || dashboardView.visibility != View.VISIBLE) return
         val container = dashboardChartsContainer ?: return
         container.removeAllViews()
+        addDividendRecordsTable(container, currentDividends, 6, "Son temettü ödemeleri")
         if (currentAssets.isEmpty()) return
         val requiredCurrencies = currentAssets.map { it.currency } + currentTrades.map { it.currency } + currentDividends.map { it.currency }
         val missingFx = requiredCurrencies.distinct().filter { convertCurrency(1.0, it, selectedSummaryCurrency) == null }
@@ -840,7 +841,6 @@ class MainActivity : AppCompatActivity() {
         if (monthly.any { it != 0.0 }) addPortfolioChart(container, "Aylık gerçekleşmiş gelir", "Satış kâr/zararı + net temettü",
             com.portfolio.app.ui.chart.PortfolioChartView.Type.BAR, monthly, monthlyLabels, 220,
             suffix = if (selectedSummaryCurrency == "TRY") " ₺" else " $")
-        addDividendRecordsTable(container, currentDividends, 6, "Son temettü ödemeleri")
     }
 
     private fun renderMarketAssets(pageId: Int) {
@@ -1244,24 +1244,56 @@ class MainActivity : AppCompatActivity() {
         val card = com.google.android.material.card.MaterialCardView(this).apply {
             radius = dp(15).toFloat()
             setCardBackgroundColor(0xFF101827.toInt())
-            strokeWidth = dp(1); setStrokeColor(ColorStateList.valueOf(0x334C78A8))
+            strokeWidth = dp(1)
+            setStrokeColor(ColorStateList.valueOf(0x334C78A8))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
         }
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(12), dp(13), dp(12)) }
-        column.addView(TextView(this).apply { text = title; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text)); setPadding(0, 0, 0, dp(8)) })
-        val header = TextView(this).apply { text = headers.joinToString("     "); textSize = 10f; typeface = Typeface.DEFAULT_BOLD; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_green)); setPadding(0, dp(5), 0, dp(7)) }
-        column.addView(header)
-        rows.forEachIndexed { index, row ->
-            column.addView(TextView(this).apply {
-                text = row.joinToString("     ")
-                textSize = 11f
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+        }
+        column.addView(TextView(this).apply {
+            text = title
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_text))
+            setPadding(0, 0, 0, dp(8))
+        })
+        fun addRow(values: List<String>, header: Boolean) {
+            val line = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(7), 0, dp(7))
-                if (index < rows.lastIndex) setBackgroundColor(0x221D2D42)
+            }
+            headers.forEachIndexed { index, _ ->
+                val value = values.getOrNull(index).orEmpty()
+                line.addView(TextView(this@MainActivity).apply {
+                    text = value
+                    textSize = if (header) 10f else 11f
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    gravity = if (index == headers.lastIndex) Gravity.END or Gravity.CENTER_VERTICAL else Gravity.START or Gravity.CENTER_VERTICAL
+                    typeface = if (header) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setTextColor(ContextCompat.getColor(this@MainActivity,
+                        if (header) R.color.portfolio_green else R.color.portfolio_muted))
+                }, LinearLayout.LayoutParams(0, -2, if (index == headers.lastIndex) 1.05f else 1f))
+            }
+            column.addView(line)
+            if (!header) column.addView(View(this@MainActivity).apply {
+                setBackgroundColor(0x223F5878)
+                layoutParams = LinearLayout.LayoutParams(-1, dp(1))
             })
         }
-        if (rows.isEmpty()) column.addView(TextView(this).apply { text = "Henüz kayıt yok"; textSize = 11f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted)) })
-        card.addView(column); container.addView(card)
+        addRow(headers, true)
+        rows.forEach { addRow(it, false) }
+        if (rows.isEmpty()) column.addView(TextView(this).apply {
+            text = "Henüz kayıt yok"
+            textSize = 11f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.portfolio_muted))
+            setPadding(0, dp(7), 0, dp(7))
+        })
+        card.addView(column)
+        container.addView(card)
     }
 
     private fun renderAnalytics() {
