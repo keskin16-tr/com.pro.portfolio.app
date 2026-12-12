@@ -449,7 +449,9 @@ class PortfolioRepository(private val database: AppDatabase) {
             val previous = priceSnapshotDao.previousForAsset(asset.id, today) ?: return@mapNotNull null
             ((asset.lastPrice ?: asset.costPrice) - previous.price) * asset.quantity
         }
-        return if (comparable.size == assets.size && comparable.isNotEmpty()) comparable.sum() else null
+        // Return the known portion instead of blocking the whole currency group because
+        // one manual/offline asset has no previous-day snapshot. UI shows coverage separately.
+        return comparable.takeIf { it.isNotEmpty() }?.sum()
     }
 
     private fun defaultMarketSymbol(ticker: String, category: String): String {
