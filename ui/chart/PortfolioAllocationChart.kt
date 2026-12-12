@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.max
 
 data class AllocationSlice(val label: String, val value: Double, val percentage: Double)
-private data class Tile(val slice: AllocationSlice, val color: Color, val bounds: RectF)
+private data class Tile(val index: Int, val slice: AllocationSlice, val color: Color, val bounds: RectF)
 
 @Composable
 fun PortfolioAllocationChart(
@@ -70,7 +70,7 @@ fun PortfolioAllocationChart(
             detectTapGestures { tap ->
                 val hit = buildTiles(visibleSlices, size.width.toFloat(), size.height.toFloat(), palette)
                     .indexOfFirst { it.bounds.contains(tap.x, tap.y) }
-                if (hit >= 0) selectedIndex = hit
+                if (hit >= 0) selectedIndex = buildTiles(visibleSlices, size.width.toFloat(), size.height.toFloat(), palette)[hit].index
             }
         }) {
             val gap = 3.dp.toPx()
@@ -78,7 +78,7 @@ fun PortfolioAllocationChart(
                 val b = tile.bounds
                 val l = b.left + gap / 2; val t = b.top + gap / 2
                 val w = max(0f, b.width() - gap); val h = max(0f, b.height() - gap)
-                drawRoundRect(tile.color.copy(alpha = if (index == selectedIndex) 1f else 0.82f),
+                drawRoundRect(tile.color.copy(alpha = if (tile.index == selectedIndex) 1f else 0.82f),
                     topLeft = androidx.compose.ui.geometry.Offset(l, t),
                     size = androidx.compose.ui.geometry.Size(w, h),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
@@ -98,7 +98,7 @@ fun PortfolioAllocationChart(
                         canvas.nativeCanvas.drawText(pct, cx - sub.measureText(pct) / 2f, cy + 13.dp.toPx(), sub)
                     }
                 }
-                if (index == selectedIndex) drawRoundRect(Color.White.copy(alpha = 0.9f),
+                if (tile.index == selectedIndex) drawRoundRect(Color.White.copy(alpha = 0.9f),
                     topLeft = androidx.compose.ui.geometry.Offset(l, t),
                     size = androidx.compose.ui.geometry.Size(w, h),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()),
@@ -126,7 +126,7 @@ private fun buildTiles(slices: List<AllocationSlice>, width: Float, height: Floa
         if (items.isEmpty() || w <= 0f || h <= 0f) return
         if (items.size == 1) {
             val item = items.first()
-            result += Tile(item.value, palette[item.index % palette.size], RectF(x, y, x + w, y + h))
+            result += Tile(item.index, item.value, palette[item.index % palette.size], RectF(x, y, x + w, y + h))
             return
         }
         val sum = items.sumOf { it.value.value.coerceAtLeast(0.0) }
