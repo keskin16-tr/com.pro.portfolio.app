@@ -876,9 +876,9 @@ class MainActivity : AppCompatActivity() {
         val daily = dailyBase?.plus(todayDividends) ?: todayDividends.takeIf { it > 0.0 }
         val dailyPercent = when {
             dailyFromSnapshots != null && (previousValueFromSnapshots ?: 0.0) > 0.0 ->
-                daily / previousValueFromSnapshots!! * 100.0
+                (daily ?: 0.0) / previousValueFromSnapshots!! * 100.0
             legacyDaily != null && (marketValue ?: 0.0) - daily > 0.0 ->
-                daily / ((marketValue ?: 0.0) - daily) * 100.0
+                (daily ?: 0.0) / ((marketValue ?: 0.0) - (daily ?: 0.0)) * 100.0
             else -> null
         }
         val dailyCoverage = if (dailyFromSnapshots != null) " • ${dailyComparisons.size}/${active.size} varlık" else if (legacyDaily != null) " • geçmiş kaydı bulunan varlıklar" else ""
