@@ -5,7 +5,10 @@
         <item name="colorPrimaryVariant">@color/portfolio_green</item>
         <item name="colorOnPrimary">@color/portfolio_navy</item>
         <item name="colorSecondary">@color/portfolio_blue</item>
-        <item name="android:fontFamily">sans</item>
+        <item name="colorError">@color/portfolio_red</item>
+        <item name="colorOnSurface">@color/portfolio_text</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:statusBarColor">@color/portfolio_navy</item>
         <item name="android:navigationBarColor">@color/portfolio_navy</item>
         <item name="android:windowLightStatusBar">false</item>
