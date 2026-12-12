@@ -29,7 +29,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -192,5 +191,5 @@ fun PortfolioAllocationChart(
 
 private fun currency(value: Double, code: String): String {
     val formatted = String.format(java.util.Locale("tr", "TR"), "%,.2f", value)
-    return if (code.equals("TRY", true)) "₺$formatted" else "$$formatted"
+    return if (code.equals("TRY", true)) "₺$formatted" else "\\$formatted"
 }
