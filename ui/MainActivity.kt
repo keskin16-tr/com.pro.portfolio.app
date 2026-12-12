@@ -112,6 +112,7 @@ class MainActivity : AppCompatActivity() {
     private var dailyPnlTry: Double? = null
     private var dailyPnlUsd: Double? = null
     private var allocationSlices by mutableStateOf<List<com.portfolio.app.ui.chart.AllocationSlice>>(emptyList())
+    private var allocationCategorySlices by mutableStateOf<List<com.portfolio.app.ui.chart.AllocationSlice>>(emptyList())
     private var allocationTotalLabel by mutableStateOf("—")
     private var allocationCurrencyCode by mutableStateOf("TRY")
     private val clockHandler = Handler(Looper.getMainLooper())
@@ -891,6 +892,7 @@ class MainActivity : AppCompatActivity() {
                 ComposeMaterialTheme {
                     com.portfolio.app.ui.chart.PortfolioAllocationChart(
                         slices = allocationSlices,
+                        categorySlices = allocationCategorySlices,
                         totalLabel = allocationTotalLabel,
                         currencyCode = allocationCurrencyCode
                     )
@@ -909,23 +911,39 @@ class MainActivity : AppCompatActivity() {
         val complete = converted.size == active.size && converted.isNotEmpty()
         if (!complete) {
             allocationSlices = emptyList()
+            allocationCategorySlices = emptyList()
             allocationTotalLabel = "Kur bekleniyor"
             allocationCurrencyCode = selectedSummaryCurrency
             binding.tvChartEmpty.visibility = View.VISIBLE
             binding.tvChartEmpty.text = if (active.isEmpty()) "Henüz portföy varlığı yok" else "Eksik döviz kuru nedeniyle dağılım hesaplanamıyor"
             return
         }
+        val total = converted.sumOf { it.second }
+        if (total <= 0.0) {
+            allocationSlices = emptyList()
+            allocationCategorySlices = emptyList()
+            allocationTotalLabel = "—"
+            binding.tvChartEmpty.visibility = View.VISIBLE
+            binding.tvChartEmpty.text = "Dağılım için pozitif piyasa değeri bulunamadı"
+            return
+        }
         val sorted = converted.sortedByDescending { it.second }
-        val total = sorted.sumOf { it.second }
         val top = sorted.take(5)
         val remainder = sorted.drop(5).sumOf { it.second }
-        val rows = top.map { (asset, value) ->
+        val assets = top.map { (asset, value) ->
             val duplicateTicker = active.count { it.ticker.equals(asset.ticker, true) } > 1
             val label = if (duplicateTicker) "${asset.ticker} • ${asset.broker}" else asset.ticker
             com.portfolio.app.ui.chart.AllocationSlice(label, value, value / total * 100.0)
         }.toMutableList()
-        if (remainder > 0.0) rows += com.portfolio.app.ui.chart.AllocationSlice("Diğer", remainder, remainder / total * 100.0)
-        allocationSlices = rows
+        if (remainder > 0.0) assets += com.portfolio.app.ui.chart.AllocationSlice("Diğer", remainder, remainder / total * 100.0)
+        val categories = converted.groupBy { categoryLabel(it.first.category) }
+            .map { (label, rows) -> label to rows.sumOf { it.second } }
+            .sortedByDescending { it.second }
+            .map { (label, value) ->
+                com.portfolio.app.ui.chart.AllocationSlice(label, value, value / total * 100.0)
+            }
+        allocationSlices = assets
+        allocationCategorySlices = categories
         allocationTotalLabel = currency(total, selectedSummaryCurrency)
         allocationCurrencyCode = selectedSummaryCurrency
         binding.tvChartEmpty.visibility = View.GONE
