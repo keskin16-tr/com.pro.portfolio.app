@@ -34,6 +34,9 @@ import androidx.compose.material3.MaterialTheme as ComposeMaterialTheme
 import androidx.compose.material3.Surface as ComposeSurface
 import androidx.compose.material3.Text as ComposeText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.text.font.FontWeight
@@ -108,6 +111,9 @@ class MainActivity : AppCompatActivity() {
     private var selectedSummaryCurrency = "TRY"
     private var dailyPnlTry: Double? = null
     private var dailyPnlUsd: Double? = null
+    private var allocationSlices by mutableStateOf<List<com.portfolio.app.ui.chart.AllocationSlice>>(emptyList())
+    private var allocationTotalLabel by mutableStateOf("—")
+    private var allocationCurrencyCode by mutableStateOf("TRY")
     private val clockHandler = Handler(Looper.getMainLooper())
     private val analyticsRenderHandler = Handler(Looper.getMainLooper())
     private val analyticsRenderTask = Runnable { renderAnalyticsNow() }
@@ -844,7 +850,9 @@ class MainActivity : AppCompatActivity() {
         }
         val todayDividends = sumConverted(currentDividends.filter { it.paymentDate >= todayStart }
             .map { it.netAmount to it.currency }) ?: 0.0
-        val dailyFromSnapshots = if (active.isNotEmpty() && priceMoves.size == active.size) priceMoves.sum() else null
+        // A missing history row for one manual/offline holding must not hide valid daily moves
+        // from every other holding. The displayed coverage makes partial results explicit.
+        val dailyFromSnapshots = priceMoves.takeIf { it.isNotEmpty() }?.sum()
 
         val legacyCurrenciesOnly = active.all {
             it.currency.equals("TRY", true) || it.currency.equals("USD", true) || it.currency.equals("USDT", true)
@@ -853,19 +861,15 @@ class MainActivity : AppCompatActivity() {
         val hasUsd = active.any { it.currency.equals("USD", true) || it.currency.equals("USDT", true) }
         val legacyDaily = if (legacyCurrenciesOnly) {
             val parts = mutableListOf<Pair<Double, String>>()
-            var complete = true
-            if (hasTry) {
-                val value = dailyPnlTry
-                if (value == null) complete = false else parts += value to "TRY"
-            }
-            if (hasUsd) {
-                val value = dailyPnlUsd
-                if (value == null) complete = false else parts += value to "USD"
-            }
-            if (complete) sumConverted(parts) else null
+            if (hasTry) dailyPnlTry?.let { parts += it to "TRY" }
+            if (hasUsd) dailyPnlUsd?.let { parts += it to "USD" }
+            if (parts.isNotEmpty()) sumConverted(parts) else null
         } else null
-        val daily = (dailyFromSnapshots ?: legacyDaily)?.plus(todayDividends)
-        binding.tvDailyProfitLoss.text = daily?.let { currency(it, displayCurrency) } ?: "Günlük karşılaştırma verisi birikiyor"
+        val dailyBase = dailyFromSnapshots ?: legacyDaily
+        val daily = dailyBase?.plus(todayDividends) ?: todayDividends.takeIf { it > 0.0 }
+        val dailyCoverage = if (dailyFromSnapshots != null) " • ${priceMoves.size}/${active.size} varlık" else if (legacyDaily != null) " • geçmiş kaydı bulunan varlıklar" else ""
+        binding.tvDailyProfitLoss.text = daily?.let { currency(it, displayCurrency) + dailyCoverage }
+            ?: "Önceki güne ait fiyat kaydı henüz yok"
         binding.tvDailyProfitLoss.setTextColor(ContextCompat.getColor(this, if ((daily ?: 0.0) < 0.0) R.color.portfolio_orange else R.color.portfolio_text))
         binding.tvHeaderTitle.contentDescription = "Toplam portföy piyasa değeri: " + binding.tvTotalValue.text + ". Kâr zarar: " + binding.tvTotalProfitLoss.text + ". Getiri: " + binding.tvTotalProfitLossPercent.text
         updateDashboardAllocationChart()
@@ -881,19 +885,50 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(charts)
         dashboardChartsContainer = charts
+        binding.portfolioChart.apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                ComposeMaterialTheme {
+                    com.portfolio.app.ui.chart.PortfolioAllocationChart(
+                        slices = allocationSlices,
+                        totalLabel = allocationTotalLabel,
+                        currencyCode = allocationCurrencyCode
+                    )
+                }
+            }
+        }
         renderDashboardCharts()
     }
 
     private fun updateDashboardAllocationChart() {
         val active = currentAssets.filter { it.quantity > 0.0 }
-        val converted = active.map { asset ->
+        val converted = active.mapNotNull { asset ->
             val native = asset.quantity * (asset.lastPrice ?: asset.costPrice)
-            convertCurrency(native, asset.currency, selectedSummaryCurrency)
+            convertCurrency(native, asset.currency, selectedSummaryCurrency)?.let { asset to it }
         }
-        val complete = converted.none { it == null }
-        val values = if (complete) converted.filterNotNull() else emptyList()
-        binding.portfolioChart.setValues(values.map { it.toFloat() })
-        binding.tvChartEmpty.visibility = if (values.isEmpty()) View.VISIBLE else View.GONE
+        val complete = converted.size == active.size && converted.isNotEmpty()
+        if (!complete) {
+            allocationSlices = emptyList()
+            allocationTotalLabel = "Kur bekleniyor"
+            allocationCurrencyCode = selectedSummaryCurrency
+            binding.tvChartEmpty.visibility = View.VISIBLE
+            binding.tvChartEmpty.text = if (active.isEmpty()) "Henüz portföy varlığı yok" else "Eksik döviz kuru nedeniyle dağılım hesaplanamıyor"
+            return
+        }
+        val sorted = converted.sortedByDescending { it.second }
+        val total = sorted.sumOf { it.second }
+        val top = sorted.take(5)
+        val remainder = sorted.drop(5).sumOf { it.second }
+        val rows = top.map { (asset, value) ->
+            val duplicateTicker = active.count { it.ticker.equals(asset.ticker, true) } > 1
+            val label = if (duplicateTicker) "${asset.ticker} • ${asset.broker}" else asset.ticker
+            com.portfolio.app.ui.chart.AllocationSlice(label, value, value / total * 100.0)
+        }.toMutableList()
+        if (remainder > 0.0) rows += com.portfolio.app.ui.chart.AllocationSlice("Diğer", remainder, remainder / total * 100.0)
+        allocationSlices = rows
+        allocationTotalLabel = currency(total, selectedSummaryCurrency)
+        allocationCurrencyCode = selectedSummaryCurrency
+        binding.tvChartEmpty.visibility = View.GONE
     }
 
     private fun renderDashboardCharts() {
