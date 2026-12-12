@@ -892,7 +892,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupDashboardCharts() {
-        val scroll = dashboardView as? android.widget.ScrollView
+        val scroll = dashboardView as? androidx.core.widget.NestedScrollView
         val content = scroll?.getChildAt(0) as? LinearLayout ?: return
         val charts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
