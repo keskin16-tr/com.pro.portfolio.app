@@ -301,7 +301,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:padding="16dp">
-                    <com.portfolio.app.ui.chart.PortfolioDonutView
+                    <androidx.compose.ui.platform.ComposeView
                         android:id="@+id/portfolioChart"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent" />
