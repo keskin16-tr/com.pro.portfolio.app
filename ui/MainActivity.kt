@@ -936,12 +936,16 @@ class MainActivity : AppCompatActivity() {
             com.portfolio.app.ui.chart.AllocationSlice(label, value, value / total * 100.0)
         }.toMutableList()
         if (remainder > 0.0) assets += com.portfolio.app.ui.chart.AllocationSlice("Diğer", remainder, remainder / total * 100.0)
-        val categories = converted.groupBy { categoryLabel(it.first.category) }
+        val categoryValues = converted.groupBy { categoryLabel(it.first.category) }
             .map { (label, rows) -> label to rows.sumOf { it.second } }
             .sortedByDescending { it.second }
-            .map { (label, value) ->
-                com.portfolio.app.ui.chart.AllocationSlice(label, value, value / total * 100.0)
-            }
+        val categories = categoryValues.take(5).map { (label, value) ->
+            com.portfolio.app.ui.chart.AllocationSlice(label, value, value / total * 100.0)
+        }.toMutableList()
+        val otherCategories = categoryValues.drop(5).sumOf { it.second }
+        if (otherCategories > 0.0) {
+            categories += com.portfolio.app.ui.chart.AllocationSlice("Diğer kategoriler", otherCategories, otherCategories / total * 100.0)
+        }
         allocationSlices = assets
         allocationCategorySlices = categories
         allocationTotalLabel = currency(total, selectedSummaryCurrency)
