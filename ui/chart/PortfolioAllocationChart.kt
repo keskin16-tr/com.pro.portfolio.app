@@ -191,5 +191,5 @@ fun PortfolioAllocationChart(
 
 private fun currency(value: Double, code: String): String {
     val formatted = String.format(java.util.Locale("tr", "TR"), "%,.2f", value)
-    return if (code.equals("TRY", true)) "₺$formatted" else "\\$formatted"
+    return if (code.equals("TRY", true)) "₺$formatted" else "\\${formatted}"
 }
