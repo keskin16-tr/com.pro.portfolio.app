@@ -99,7 +99,7 @@ fun PortfolioAllocationChart(
                             val center = Offset(size.width / 2f, size.height / 2f)
                             val dx = tap.x - center.x
                             val dy = tap.y - center.y
-                            val distance = hypot(dx, dy)
+                            val distance = hypot(dx.toDouble(), dy.toDouble()).toFloat()
                             val radius = size.minDimension / 2f
                             if (distance in (radius * 0.48f)..(radius * 1.05f)) {
                                 var angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat() + 90f
