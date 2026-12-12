@@ -877,7 +877,7 @@ class MainActivity : AppCompatActivity() {
         val dailyPercent = when {
             dailyFromSnapshots != null && (previousValueFromSnapshots ?: 0.0) > 0.0 ->
                 (daily ?: 0.0) / previousValueFromSnapshots!! * 100.0
-            legacyDaily != null && (marketValue ?: 0.0) - daily > 0.0 ->
+            legacyDaily != null && (marketValue ?: 0.0) - (daily ?: 0.0) > 0.0 ->
                 (daily ?: 0.0) / ((marketValue ?: 0.0) - (daily ?: 0.0)) * 100.0
             else -> null
         }
