@@ -842,18 +842,24 @@ class MainActivity : AppCompatActivity() {
         }.timeInMillis
         val active = currentAssets.filter { it.quantity > 0.0 }
         val snapshotsByAsset = currentPriceSnapshots.groupBy { it.assetId }
-        val priceMoves = active.mapNotNull { asset ->
+        val dailyComparisons = active.mapNotNull { asset ->
             val previous = snapshotsByAsset[asset.id].orEmpty().asSequence()
                 .filter { it.snapshotDate < todayStart }.maxByOrNull { it.snapshotDate }
                 ?: return@mapNotNull null
             val price = asset.lastPrice ?: return@mapNotNull null
-            convertCurrency((price - previous.price) * asset.quantity, asset.currency, displayCurrency)
+            val change = convertCurrency((price - previous.price) * asset.quantity, asset.currency, displayCurrency)
+                ?: return@mapNotNull null
+            val previousValue = convertCurrency(previous.price * asset.quantity, asset.currency, displayCurrency)
+                ?: return@mapNotNull null
+            if (!change.isFinite() || !previousValue.isFinite() || previousValue <= 0.0) null
+            else change to previousValue
         }
         val todayDividends = sumConverted(currentDividends.filter { it.paymentDate >= todayStart }
             .map { it.netAmount to it.currency }) ?: 0.0
         // A missing history row for one manual/offline holding must not hide valid daily moves
         // from every other holding. The displayed coverage makes partial results explicit.
-        val dailyFromSnapshots = priceMoves.takeIf { it.isNotEmpty() }?.sum()
+        val dailyFromSnapshots = dailyComparisons.takeIf { it.isNotEmpty() }?.sumOf { it.first }
+        val previousValueFromSnapshots = dailyComparisons.takeIf { it.isNotEmpty() }?.sumOf { it.second }
 
         val legacyCurrenciesOnly = active.all {
             it.currency.equals("TRY", true) || it.currency.equals("USD", true) || it.currency.equals("USDT", true)
@@ -868,8 +874,16 @@ class MainActivity : AppCompatActivity() {
         } else null
         val dailyBase = dailyFromSnapshots ?: legacyDaily
         val daily = dailyBase?.plus(todayDividends) ?: todayDividends.takeIf { it > 0.0 }
-        val dailyCoverage = if (dailyFromSnapshots != null) " • ${priceMoves.size}/${active.size} varlık" else if (legacyDaily != null) " • geçmiş kaydı bulunan varlıklar" else ""
-        binding.tvDailyProfitLoss.text = daily?.let { currency(it, displayCurrency) + dailyCoverage }
+        val dailyPercent = when {
+            dailyFromSnapshots != null && (previousValueFromSnapshots ?: 0.0) > 0.0 ->
+                daily / previousValueFromSnapshots!! * 100.0
+            legacyDaily != null && (marketValue ?: 0.0) - daily > 0.0 ->
+                daily / ((marketValue ?: 0.0) - daily) * 100.0
+            else -> null
+        }
+        val dailyCoverage = if (dailyFromSnapshots != null) " • ${dailyComparisons.size}/${active.size} varlık" else if (legacyDaily != null) " • geçmiş kaydı bulunan varlıklar" else ""
+        val dailyPercentLabel = dailyPercent?.let { String.format(Locale("tr", "TR"), " (%+.2f%%)", it) } ?: ""
+        binding.tvDailyProfitLoss.text = daily?.let { currency(it, displayCurrency) + dailyPercentLabel + dailyCoverage }
             ?: "Önceki güne ait fiyat kaydı henüz yok"
         binding.tvDailyProfitLoss.setTextColor(ContextCompat.getColor(this, if ((daily ?: 0.0) < 0.0) R.color.portfolio_orange else R.color.portfolio_text))
         binding.tvHeaderTitle.contentDescription = "Toplam portföy piyasa değeri: " + binding.tvTotalValue.text + ". Kâr zarar: " + binding.tvTotalProfitLoss.text + ". Getiri: " + binding.tvTotalProfitLossPercent.text
